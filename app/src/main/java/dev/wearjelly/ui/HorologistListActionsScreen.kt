@@ -1,55 +1,37 @@
 package dev.wearjelly.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
-import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.Icon
-import androidx.wear.compose.material3.ListHeader
-import androidx.wear.compose.material3.ListHeaderDefaults
-import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.ScreenScaffold
-import androidx.wear.compose.material3.SurfaceTransformation
-import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
+import dev.wearjelly.ui.theme.UnifiedColors
+import dev.wearjelly.ui.theme.UnifiedDim
+import dev.wearjelly.ui.theme.UnifiedPillRow
+import dev.wearjelly.ui.theme.UnifiedScaffold
+import dev.wearjelly.ui.theme.UnifiedSectionHeader
+import dev.wearjelly.ui.theme.unifiedStaggeredEntrance
 
 /**
- * t11 列表级长按菜单（docs/horologist-migration.md §6 映射 #12，M3 通用件 Button 列表）：
- * - Horologist 无菜单/对话框组件 → 用 M3 通用件规范化：ListHeader 标题 + 按 [ListMenuAction]
- *   配色的 Button 列表；菜单项集合与顺序仍由 [ListMenu.items] 按类型决定，功能零丢失；
- * - 配色零丢失：PLAY_ALL=主色默认、CACHE_ALL=solidButtonColors(0xFF4A5568)+onBackground、
- *   DELETE_CACHES=solidButtonColors(0xFF4A1515)+onBackground、其余=surfaceContainer；
- *   SHUFFLE_ALL 保留 Shuffle 图标行；末尾"取消"(38dp) 保留；
- * - 动作统一走 [AppViewModel.onListMenuAction]（ViewModel 业务入口，其内部可能异步导航，
- *   属播放/业务层，不动 playback/）；导航只经回调（本文件不出现 viewModel.navigate/goBack），
- *   取消 = onGoBack()，由外壳（t15）接线；
- * - 不引 Horologist 组件（§6 契约"操作/表单屏纯 M3"）。
- *
- * t15 接线示例：
- * ```
- * is AppScreen.ListActions -> HorologistListActionsScreen(
- *     viewModel, screen, onGoBack = viewModel::goBack,
- * )
- * ```
+ * 列表级长按菜单（统一风格契约 §4.2-12）：
+ * - 骨架 UnifiedScaffold（黑底）+ TransformingLazyColumn（ScreenHPadding/ListGap）；
+ * - ListHeader 标题 → UnifiedSectionHeader（titleSmall Accent 居中）；
+ * - 菜单项 40dp M3 Button → UnifiedPillRow 52dp：播放全部 = Accent 面（字 AccentDeep），
+ *   随机播放 = SurfacePill + Shuffle 图标，加入队列/缓存全部 = SurfacePill（字 TextPrimary），
+ *   删除缓存 = DangerSurface（字 TextOnBackground），取消 = SurfacePill（字 TextSecondary）；
+ * - 菜单项集合与顺序仍由 [ListMenu.items] 按类型决定，功能零丢失；
+ * - 动作统一走 [AppViewModel.onListMenuAction]；取消 = onGoBack()；
+ * - 动效：unifiedStaggeredEntrance 依次入场；按压 scale 0.94（UnifiedPillRow 内置）。
  */
 @Composable
 internal fun HorologistListActionsScreen(
@@ -59,76 +41,66 @@ internal fun HorologistListActionsScreen(
 ) {
     val listState = rememberTransformingLazyColumnState()
     val transformationSpec = rememberTransformationSpec()
-    ScreenScaffold(scrollState = listState) { contentPadding ->
-    TransformingLazyColumn(
-        contentPadding = contentPadding,
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        state = listState,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        item {
-            ListHeader(
-                modifier = Modifier.fillMaxWidth()
-                    .minimumVerticalContentPadding(
-                        ListHeaderDefaults.minimumTopListContentPadding,
-                        ListHeaderDefaults.minimumBottomListContentPadding
-                    )
-                    .transformedHeight(this, transformationSpec),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Text(screen.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    UnifiedScaffold(scrollState = listState) { contentPadding ->
+        TransformingLazyColumn(
+            contentPadding = contentPadding,
+            modifier = Modifier.fillMaxSize().padding(horizontal = UnifiedDim.ScreenHPadding),
+            state = listState,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(UnifiedDim.ListGap),
+        ) {
+            item {
+                UnifiedSectionHeader(
+                    text = screen.title,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumVerticalContentPadding(
+                            androidx.wear.compose.material3.TextDefaults.minimumTopListContentPadding,
+                            androidx.wear.compose.material3.TextDefaults.minimumBottomListContentPadding,
+                        )
+                        .transformedHeight(this, transformationSpec)
+                        .unifiedStaggeredEntrance(0),
+                )
+            }
+            items(
+                screen.menu.items(offline = viewModel.isOfflineMode),
+            ) { entry ->
+                val accent = entry.action == ListMenuAction.PLAY_ALL
+                val danger = entry.action == ListMenuAction.DELETE_CACHES
+                UnifiedPillRow(
+                    text = entry.label,
+                    onClick = { viewModel.onListMenuAction(screen.menu, entry.action) },
+                    container = when {
+                        accent -> UnifiedColors.Accent
+                        danger -> UnifiedColors.DangerSurface
+                        else -> UnifiedColors.SurfacePill
+                    },
+                    contentColor = when {
+                        accent -> UnifiedColors.AccentDeep
+                        danger -> UnifiedColors.TextOnBackground
+                        else -> UnifiedColors.TextPrimary
+                    },
+                    leadingIcon = if (entry.action == ListMenuAction.SHUFFLE_ALL) Icons.Default.Shuffle else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
+                        .transformedHeight(this, transformationSpec)
+                        .unifiedStaggeredEntrance(1),
+                )
+            }
+            item {
+                UnifiedPillRow(
+                    text = "取消",
+                    onClick = onGoBack,
+                    container = UnifiedColors.SurfacePill,
+                    contentColor = UnifiedColors.TextSecondary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
+                        .transformedHeight(this, transformationSpec)
+                        .unifiedStaggeredEntrance(2),
+                )
             }
         }
-        items(screen.menu.items(offline = viewModel.isOfflineMode)) { entry ->
-            val (background, textColor) = when (entry.action) {
-                ListMenuAction.PLAY_ALL -> null to null
-                ListMenuAction.CACHE_ALL -> Color(0xFF4A5568) to MaterialTheme.colorScheme.onBackground
-                ListMenuAction.DELETE_CACHES -> Color(0xFF4A1515) to MaterialTheme.colorScheme.onBackground
-                else -> null to null
-            }
-            Button(
-                onClick = { viewModel.onListMenuAction(screen.menu, entry.action) },
-                modifier = Modifier.fillMaxWidth().height(40.dp)
-                    .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = when (entry.action) {
-                    ListMenuAction.PLAY_ALL -> ButtonDefaults.buttonColors()
-                    else -> background?.let {
-                        solidButtonColors(it)
-                    } ?: ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface)
-                },
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                if (entry.action == ListMenuAction.SHUFFLE_ALL) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(entry.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                } else {
-                    Text(
-                        entry.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = textColor ?: Color.Unspecified,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-        item {
-            Button(
-                onClick = { onGoBack() },
-                modifier = Modifier.fillMaxWidth().height(38.dp)
-                    .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Text("取消", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
     }
 }

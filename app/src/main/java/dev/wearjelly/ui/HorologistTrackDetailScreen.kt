@@ -21,49 +21,42 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
-import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
-import androidx.wear.compose.material3.Icon
-import androidx.wear.compose.material3.ListHeader
-import androidx.wear.compose.material3.ListHeaderDefaults
 import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.ScreenScaffold
-import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.TextDefaults
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
 import dev.wearjelly.data.JellyfinItem
 import dev.wearjelly.data.LibraryKind
+import dev.wearjelly.ui.theme.UnifiedColors
+import dev.wearjelly.ui.theme.UnifiedDim
+import dev.wearjelly.ui.theme.UnifiedPillRow
+import dev.wearjelly.ui.theme.UnifiedScaffold
+import dev.wearjelly.ui.theme.unifiedStaggeredEntrance
 
 /**
- * t10 曲目详情（docs/horologist-migration.md §6 映射 #4，M3 · Horologist EntityScreen 风格）：
- * - EntityScreen 风格 = 单一 headerContent（ListHeader 标题区，含艺人副行）→ 操作按钮列表，
- *   按 t1 §6 契约以 M3 [ListHeader] + Button 列表 + [solidButtonColors] 自组；
- *   Horologist `EntityScreen`（media-ui-material3）内部绑定 ScalingLazyColumn 且忽略
- *   ScreenScaffold contentPadding，与本仓 AppScaffold+ScreenScaffold+TLC 单层架构冲突，
- *   故取其风格（headerContent → buttons → content 分段）不取其组件；
- * - 详情字段/操作入口功能零丢失：标题/艺人两字段 + 9 个操作入口——播放、下一首播放、
- *   加入待播队列、[SONGS]以此开始播放全部、[在线]缓存这首（进度条/转圈两态）、
- *   [已缓存]删除这首的缓存、查看信息、分享、[SONGS]从当前列表移除；
- * - 导航类动作只经回调发出（onNavigate/onGoBack），本文件不出现 viewModel.navigate/goBack
- *   调用，由外壳（t15）接线；播放/缓存/分享/移除等非导航动作仍走 [AppViewModel]。
- *
- * t15 接线示例：
- * ```
- * is AppScreen.Track -> HorologistTrackDetailScreen(
- *     viewModel, screen.item, screen.source,
- *     onNavigate = viewModel::navigate,
- *     onGoBack = viewModel::goBack,
- * )
- * ```
+ * 歌曲详情（统一风格契约 §4.2-4）：
+ * - 骨架 UnifiedScaffold（黑底 #0E0E12）+ TransformingLazyColumn（ScreenHPadding/ListGap）；
+ * - 信息区 = CardBg + CornerCard(12dp) 卡片，标题/艺人/专辑/时长分层：
+ *   歌名 titleMedium TextPrimary，艺人 labelMedium Accent，元信息行 bodyExtraSmall TextSecondary；
+ * - 动作钮 42dp M3 Button → UnifiedPillRow 52dp：播放 = Accent 面（字 AccentDeep，PlayArrow 前缀），
+ *   常规动作 = SurfacePill（字 TextPrimary），删除缓存/从列表移除 = DangerSurface（字 TextOnBackground）；
+ * - 下载中两态：fraction!=null → 5dp 进度条（轨道 ProgressTrack，已缓 Accent）+百分比；
+ *   否则 18dp CircularProgressIndicator + 已缓字节；显示在胶囊行内；
+ * - 动效：unifiedStaggeredEntrance 依次入场（信息卡 0，动作钮依次）；按压 scale 0.94（UnifiedPillRow 内置）；
+ * - 详情字段/操作入口功能零丢失：9 个操作入口（播放、下一首播放、加入待播队列、
+ *   [SONGS]以此开始播放全部、[在线]缓存这首（进度条/转圈两态）、[已缓存]删除这首的缓存、
+ *   查看信息、分享、[SONGS]从当前列表移除）；
+ * - 导航类动作只经回调发出（onNavigate/onGoBack），业务动作仍走 [AppViewModel]。
  */
 @Composable
 internal fun HorologistTrackDetailScreen(
@@ -84,205 +77,234 @@ internal fun HorologistTrackDetailScreen(
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
 
-    ScreenScaffold(scrollState = listState) { contentPadding ->
+    UnifiedScaffold(scrollState = listState) { contentPadding ->
     TransformingLazyColumn(
         contentPadding = contentPadding,
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = UnifiedDim.ScreenHPadding),
         state = listState,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(UnifiedDim.ListGap)
     ) {
-        // EntityScreen.headerContent：ListHeader 标题区（名 + 艺人）
+        // 信息卡：标题/艺人/专辑/时长（契约 §4.2-4，参考图层级）
         item {
-            ListHeader(
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(UnifiedDim.CornerCard))
+                    .background(UnifiedColors.CardBg)
+                    .padding(horizontal = UnifiedDim.SpaceM, vertical = UnifiedDim.SpaceM)
                     .minimumVerticalContentPadding(
-                        ListHeaderDefaults.minimumTopListContentPadding,
-                        ListHeaderDefaults.minimumBottomListContentPadding
+                        TextDefaults.minimumTopListContentPadding,
+                        TextDefaults.minimumBottomListContentPadding
                     )
-                    .transformedHeight(this, transformationSpec),
-                transformation = SurfaceTransformation(transformationSpec)
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(0)
             ) {
-                Column {
-                    Text(text = item.name)
-                    Text(
-                        text = item.artistText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.outline
-                    )
-                }
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = UnifiedColors.TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(UnifiedDim.SpaceXs))
+                Text(
+                    text = item.artistText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = UnifiedColors.Accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val albumText = item.album?.takeIf { it.isNotBlank() } ?: "未知专辑"
+                val runtimeText = formatTime(item.durationMs)
+                Text(
+                    text = "$albumText · $runtimeText",
+                    style = MaterialTheme.typography.bodyExtraSmall,
+                    color = UnifiedColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
         item {
-            Button(
+            UnifiedPillRow(
+                text = Copy.PLAY,
                 onClick = { viewModel.playTrack(item) },
-                modifier = Modifier.fillMaxWidth().height(42.dp)
+                container = UnifiedColors.Accent,
+                contentColor = UnifiedColors.AccentDeep,
+                leadingIcon = Icons.Default.PlayArrow,
+                modifier = Modifier
+                    .fillMaxWidth()
                     .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = ButtonDefaults.buttonColors(),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(Copy.PLAY)
-                }
-            }
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(1),
+            )
         }
 
         item {
-            Button(
+            UnifiedPillRow(
+                text = Copy.PLAY_NEXT,
                 onClick = { viewModel.playItemsNext(listOf(item)); onGoBack() },
-                modifier = Modifier.fillMaxWidth().height(42.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
                     .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Text(Copy.PLAY_NEXT, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(2),
+            )
         }
 
         item {
-            Button(
+            UnifiedPillRow(
+                text = Copy.ADD_TO_QUEUE,
                 onClick = { viewModel.enqueue(item); onGoBack() },
-                modifier = Modifier.fillMaxWidth().height(42.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
                     .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Text(Copy.ADD_TO_QUEUE, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(3),
+            )
         }
 
         if (source.kind == LibraryKind.SONGS) {
             item {
-                Button(
+                UnifiedPillRow(
+                    text = Copy.PLAY_ALL_FROM_HERE,
                     onClick = { viewModel.playLoaded(source, item.id) },
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                    leadingIcon = Icons.AutoMirrored.Filled.QueueMusic,
+                    modifier = Modifier
+                        .fillMaxWidth()
                         .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                        .transformedHeight(this, transformationSpec),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface),
-                    transformation = SurfaceTransformation(transformationSpec)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(Copy.PLAY_ALL_FROM_HERE, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+                        .transformedHeight(this, transformationSpec)
+                        .unifiedStaggeredEntrance(4),
+                )
             }
         }
 
         // 离线模式无法联网下载：剔除"缓存这首歌"
         if (!viewModel.isOfflineMode) {
         item {
-            Button(
-                onClick = { viewModel.downloadTrack(item); onGoBack() },
-                enabled = !isDownloading && !isDownloaded,
-                modifier = Modifier.fillMaxWidth().height(42.dp)
-                    .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                if (isDownloading) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        val fraction = progress?.fraction
-                        if (fraction != null) {
+            if (isDownloading) {
+                // 下载中：胶囊行内进度（5dp 轨道 ProgressTrack / 已缓 Accent）或转圈两态
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(0.45f)
+                        .clip(RoundedCornerShape(UnifiedDim.CornerCard))
+                        .background(UnifiedColors.CardBg)
+                        .padding(horizontal = UnifiedDim.SpaceM, vertical = UnifiedDim.SpaceM)
+                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
+                        .transformedHeight(this, transformationSpec)
+                        .unifiedStaggeredEntrance(4),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    val fraction = progress?.fraction
+                    if (fraction != null) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(5.dp)
+                                .clip(RoundedCornerShape(3.dp)).background(UnifiedColors.ProgressTrack)
+                        ) {
                             Box(
-                                modifier = Modifier.fillMaxWidth().height(5.dp)
-                                    .clip(RoundedCornerShape(3.dp)).background(Color.DarkGray)
-                            ) {
-                                Box(
-                                    modifier = Modifier.fillMaxWidth(fraction).height(5.dp)
-                                        .background(MaterialTheme.colorScheme.primary)
-                                )
-                            }
-                            Spacer(Modifier.height(3.dp))
-                            val prefix = if (progress.estimated) "约 " else ""
-                            val quality = progress.qualityLabel.takeIf { it.isNotBlank() }?.let { "$it · " } ?: ""
-                            Text(
-                                text = "${quality}${prefix}${(fraction * 100).toInt()}% · ${formatBytes(progress.downloadedBytes)}" + (if (progress.totalBytes > 0) " / ${formatBytes(progress.totalBytes)}" else ""),
-                                style = MaterialTheme.typography.bodyExtraSmall
+                                modifier = Modifier.fillMaxWidth(fraction).height(5.dp)
+                                    .background(UnifiedColors.Accent)
                             )
-                        } else {
+                        }
+                        Spacer(Modifier.height(UnifiedDim.SpaceXs))
+                        val prefix = if (progress.estimated) "约 " else ""
+                        val quality = progress.qualityLabel.takeIf { it.isNotBlank() }?.let { "$it · " } ?: ""
+                        Text(
+                            text = "${quality}${prefix}${(fraction * 100).toInt()}% · ${formatBytes(progress.downloadedBytes)}" + (if (progress.totalBytes > 0) " / ${formatBytes(progress.totalBytes)}" else ""),
+                            style = MaterialTheme.typography.bodyExtraSmall,
+                            color = UnifiedColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(UnifiedDim.SpaceS))
                             val quality = progress?.qualityLabel?.takeIf { it.isNotBlank() }?.let { "$it · " } ?: ""
                             Text(
                                 text = "${quality}已缓存 ${formatBytes(progress?.downloadedBytes ?: 0L)}",
-                                style = MaterialTheme.typography.bodyExtraSmall
+                                style = MaterialTheme.typography.bodyExtraSmall,
+                                color = UnifiedColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
-                } else {
-                    Text(Copy.CACHE_THIS)
                 }
+            } else {
+                UnifiedPillRow(
+                    text = Copy.CACHE_THIS,
+                    onClick = { viewModel.downloadTrack(item); onGoBack() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (isDownloaded) 0.45f else 1f)
+                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
+                        .transformedHeight(this, transformationSpec)
+                        .unifiedStaggeredEntrance(4),
+                )
             }
         }
         }
 
         if (isDownloaded) {
             item {
-                Button(
+                UnifiedPillRow(
+                    text = Copy.DELETE_THIS_CACHE,
                     onClick = { viewModel.deleteDownloadedTrack(item.id) },
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                    container = UnifiedColors.DangerSurface,
+                    contentColor = UnifiedColors.TextOnBackground,
+                    modifier = Modifier
+                        .fillMaxWidth()
                         .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                        .transformedHeight(this, transformationSpec),
-                    colors = solidButtonColors(Color(0xFF4A5568)),
-                    transformation = SurfaceTransformation(transformationSpec)
-                ) {
-                    Text(Copy.DELETE_THIS_CACHE, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                        .transformedHeight(this, transformationSpec)
+                        .unifiedStaggeredEntrance(5),
+                )
             }
         }
 
         item {
-            Button(
+            UnifiedPillRow(
+                text = Copy.SONG_INFO,
                 onClick = { onNavigate(AppScreen.SongInfo(item)) },
-                modifier = Modifier.fillMaxWidth().height(42.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
                     .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Text(Copy.SONG_INFO, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(6),
+            )
         }
 
         item {
-            Button(
+            UnifiedPillRow(
+                text = Copy.SHARE,
                 onClick = { shareItems(context, uiState.account?.serverUrl, listOf(item)); onGoBack() },
-                modifier = Modifier.fillMaxWidth().height(42.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
                     .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Text(Copy.SHARE, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(7),
+            )
         }
 
         if (source.kind == LibraryKind.SONGS) {
             item {
-                Button(
+                UnifiedPillRow(
+                    text = Copy.REMOVE_FROM_LIST,
                     onClick = {
                         viewModel.removeFromLibraryView(source, setOf(item.id))
                         onGoBack()
                     },
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                    container = UnifiedColors.DangerSurface,
+                    contentColor = UnifiedColors.TextOnBackground,
+                    modifier = Modifier
+                        .fillMaxWidth()
                         .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                        .transformedHeight(this, transformationSpec),
-                    colors = solidButtonColors(Color(0xFF4A5568)),
-                    transformation = SurfaceTransformation(transformationSpec)
-                ) {
-                    Text(Copy.REMOVE_FROM_LIST, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                        .transformedHeight(this, transformationSpec)
+                        .unifiedStaggeredEntrance(8),
+                )
             }
         }
     }

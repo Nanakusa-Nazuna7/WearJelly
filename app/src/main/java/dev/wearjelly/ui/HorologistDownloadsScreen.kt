@@ -26,7 +26,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -43,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -59,10 +61,8 @@ import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
-import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TextDefaults
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
@@ -71,6 +71,14 @@ import dev.wearjelly.data.DownloadStatus
 import dev.wearjelly.data.JellyfinItem
 import dev.wearjelly.data.LibraryKind
 import dev.wearjelly.data.PinyinSort
+import dev.wearjelly.ui.theme.UnifiedColors
+import dev.wearjelly.ui.theme.UnifiedDim
+import dev.wearjelly.ui.theme.UnifiedListRow
+import dev.wearjelly.ui.theme.UnifiedListRowState
+import dev.wearjelly.ui.theme.UnifiedMultiSelectBar
+import dev.wearjelly.ui.theme.UnifiedScaffold
+import dev.wearjelly.ui.theme.UnifiedSectionHeader
+import dev.wearjelly.ui.theme.unifiedStaggeredEntrance
 import java.lang.Math.cos
 import java.lang.Math.sin
 import kotlin.math.abs
@@ -83,21 +91,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * t9 已缓存音乐（docs/horologist-migration.md §6 映射 #9，M3 + 自研）：
  * - 结构保持 TransformingLazyColumn + 缓存队列状态行（自研可折叠分区）+ AlphabetListScaffold；
  * - 功能零丢失：缓存队列四态行（排队/进度条+百分比+字节数/完成/失败）、可折叠 ▲▼ 分组、
- *   离线/在线两种空态文案、缓存项拼音排序、LibraryItemRow 多选/播放/左滑范围选择、
- *   底部 56dp 多选避让，全部与原 DownloadsScreen(ui/WearJellyApp.kt:2645) 语义一致；
- *   t30 修复：长按 = 进入/切换多选（原"长按详情"入口被多选入口取代，与其余可多选列表一致）、
- *   补回底部多选栏 MultiSelectBar（退出/已选 n 首/更多→BatchActions DOWNLOADS——原实现缺失，
- *   左滑进入多选后无任何操作栏，"更多"不可达）。
- * - 导航类动作只经回调发出（onNavigate），本文件不出现 viewModel.navigate 调用，
- *   由外壳（t15）接线；播放/多选/缓存进度等非导航动作仍走 [AppViewModel]。
- * - 私有助手（AlphabetListScaffold/rememberSongListAnchor/centerItem/FadingEdgeText）在
- *   WearJellyApp.kt 中是 private 且本任务不可改该文件，故同名私有副本随本文件落地；
- *   internal 共用件（LibraryItemRow/resolveSongListAnchorIndex/formatBytes/
- *   LIST_END_PADDING_DP/INDEX_STRIP_WIDTH_DP/StatusGreen）直接复用。
- *
- * 说明：按 t1 §6 契约，Horologist BrowseScreen/SectionedList 绑定 ScalingLazyColumn +
- * Section.State + stringRes，与本仓 AppScaffold+ScreenScaffold+TLC 架构冲突，不直用；
- * Browse 风格以分区结构呈现（标题 → 缓存队列分区 → 列表行 → 底部避让）。
+ *   离线/在线两种空态文案、缓存项拼音排序、多选/播放/左滑范围选择、底部 56dp 多选避让。
+ * - t16 阶段2 统一风格改造（契约 §4.2-9）：标题 UnifiedSectionHeader、行 UnifiedListRow、
+ *   多选栏 UnifiedMultiSelectBar、缓存队列卡 CardBg + CornerCard(12dp)、进度条
+ *   ProgressTrack/Accent、状态色 StatusGreen/Failure/TextSecondary、列表 stagger 入场；
+ *   颜色/尺寸一律取 ui/theme/Unified.kt tokens，字母环其余字母色 TextSecondary。
  *
  * t15 接线示例：
  * ```
@@ -134,79 +132,82 @@ internal fun HorologistDownloadsScreen(
         (if (queue.isNotEmpty() && sectionExpanded) queue.size else 0)
     rememberSongListAnchor(listState, cachedOnlyItems, headerItems)
 
-    ScreenScaffold(scrollState = listState) { contentPadding ->
+    UnifiedScaffold(scrollState = listState) { contentPadding ->
     AlphabetListScaffold(
         items = cachedOnlyItems,
         listState = listState,
         headerItems = headerItems,
         overlay = {
-            if (selectionMode) {
-                MultiSelectBar(
-                    selectedCount = selectedIds.size,
-                    onExit = { viewModel.exitSelectionMode() },
-                    onMore = {
-                        onNavigate(
-                            AppScreen.BatchActions(
-                                LibraryQuery(LibraryKind.DOWNLOADS),
-                                "已缓存音乐",
-                                BatchSource.DOWNLOADS,
-                            )
+            UnifiedMultiSelectBar(
+                selectedCount = selectedIds.size,
+                onExit = { viewModel.exitSelectionMode() },
+                onMore = {
+                    onNavigate(
+                        AppScreen.BatchActions(
+                            LibraryQuery(LibraryKind.DOWNLOADS),
+                            "已缓存音乐",
+                            BatchSource.DOWNLOADS,
                         )
-                    }
-                )
-            }
+                    )
+                },
+                visible = selectionMode,
+                modifier = Modifier.padding(bottom = UnifiedDim.SpaceS),
+            )
         }
     ) { scaleModifier ->
     TransformingLazyColumn(
         contentPadding = contentPadding,
-        modifier = scaleModifier.fillMaxSize().padding(start = 14.dp, end = LIST_END_PADDING_DP.dp),
+        modifier = scaleModifier.fillMaxSize().padding(start = UnifiedDim.ScreenHPadding, end = UnifiedDim.ListEndPadding),
         state = listState,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(UnifiedDim.ListGap)
     ) {
         item {
-            Text("已缓存音乐", style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary, modifier = Modifier
-                    .padding(top = 12.dp)
+            UnifiedSectionHeader(
+                text = "已缓存音乐",
+                modifier = Modifier
+                    .padding(top = UnifiedDim.SpaceM)
                     .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
-                    .transformedHeight(this, transformationSpec))
+                    .transformedHeight(this, transformationSpec)
+            )
         }
         if (queue.isNotEmpty()) {
             item {
                 Text("缓存队列 (${queue.size}) " + if (sectionExpanded) "▲" else "▼",
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outlineVariant, textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().clickable { sectionExpanded = !sectionExpanded }.padding(vertical = 4.dp)
+                    style = MaterialTheme.typography.labelSmall, color = UnifiedColors.TextSecondary, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().clickable { sectionExpanded = !sectionExpanded }.padding(vertical = UnifiedDim.SpaceXs)
                         .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
                         .transformedHeight(this, transformationSpec))
             }
             if (sectionExpanded) {
-                items(queue) { entry ->
-                    Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF14202F)).padding(horizontal = 10.dp, vertical = 6.dp)
+                itemsIndexed(queue) { queueIndex, entry ->
+                    Column(modifier = Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(UnifiedDim.CornerCard))
+                        .background(UnifiedColors.CardBg).padding(horizontal = UnifiedDim.SpaceM, vertical = UnifiedDim.SpaceS)
+                        .unifiedStaggeredEntrance(queueIndex)
                         .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
                         .transformedHeight(this, transformationSpec)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             when (entry.status) {
                                 DownloadStatus.RUNNING -> CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp)
-                                DownloadStatus.DONE -> Text("✓", color = StatusGreen, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                DownloadStatus.FAILED -> Text("✗", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                DownloadStatus.WAITING -> Text("…", color = MaterialTheme.colorScheme.outlineVariant, style = MaterialTheme.typography.labelSmall)
+                                DownloadStatus.DONE -> Text("✓", color = UnifiedColors.StatusGreen, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                DownloadStatus.FAILED -> Text("✗", color = UnifiedColors.Failure, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                DownloadStatus.WAITING -> Text("…", color = UnifiedColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
                             }
-                            Spacer(Modifier.width(6.dp))
-                            FadingEdgeText(entry.itemName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onBackground,
-                                fadeColor = Color(0xFF14202F), modifier = Modifier.weight(1f))
+                            Spacer(Modifier.width(UnifiedDim.SpaceS))
+                            FadingEdgeText(entry.itemName, style = MaterialTheme.typography.labelSmall, color = UnifiedColors.TextOnBackground,
+                                fadeColor = UnifiedColors.CardBg, modifier = Modifier.weight(1f))
                         }
                         if (entry.status == DownloadStatus.RUNNING) {
                             val fraction = entry.totalBytes.takeIf { it > 0 }?.let { entry.downloadedBytes.toFloat() / it }
                             if (fraction != null) {
-                                Spacer(Modifier.height(3.dp))
-                                Box(Modifier.fillMaxWidth().height(4.dp).background(Color.DarkGray)) { Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary)) }
-                                Text("${entry.qualityLabel} · ${(fraction * 100).toInt()}% · ${formatBytes(entry.downloadedBytes)}", style = MaterialTheme.typography.bodyExtraSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.height(UnifiedDim.SpaceXs))
+                                Box(Modifier.fillMaxWidth().height(4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp)).background(UnifiedColors.ProgressTrack)) { Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().background(UnifiedColors.Accent)) }
+                                Text("${entry.qualityLabel} · ${(fraction * 100).toInt()}% · ${formatBytes(entry.downloadedBytes)}", style = MaterialTheme.typography.bodyExtraSmall, color = UnifiedColors.TextSecondary)
                             }
                         } else if (entry.status == DownloadStatus.WAITING) {
-                            Text("排队中 · ${entry.qualityLabel}", style = MaterialTheme.typography.bodyExtraSmall, color = MaterialTheme.colorScheme.outlineVariant)
+                            Text("排队中 · ${entry.qualityLabel}", style = MaterialTheme.typography.bodyExtraSmall, color = UnifiedColors.TextSecondary)
                         } else if (entry.status == DownloadStatus.FAILED) {
-                            Text("缓存失败，请检查网络后重试", style = MaterialTheme.typography.bodyExtraSmall, color = MaterialTheme.colorScheme.outlineVariant)
+                            Text("缓存失败，请检查网络后重试", style = MaterialTheme.typography.bodyExtraSmall, color = UnifiedColors.TextSecondary)
                         }
                     }
                 }
@@ -216,29 +217,41 @@ internal fun HorologistDownloadsScreen(
             item {
                 Text(
                     if (offline) "暂无已缓存歌曲" else "暂无下载记录",
-                    color = MaterialTheme.colorScheme.outline,
+                    color = UnifiedColors.TextTertiary,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier
+                        .unifiedStaggeredEntrance(0)
                         .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
                         .transformedHeight(this, transformationSpec)
                 )
             }
         } else {
-            itemsIndexed(cachedOnlyItems) { _, item ->
-                LibraryItemRow(item = item, query = LibraryQuery(LibraryKind.DOWNLOADS),
-                    modifier = Modifier.minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
-                        .transformedHeight(this, transformationSpec),
-                    selected = item.id in selectedIds, selectionMode = selectionMode,
-                    isCurrent = pbState.current?.id == item.id, isPlaying = pbState.isPlaying,
-                    cached = item.id in cachedIds,
-                         offline = offline,
-                    downloadProgressFraction = if (item.id in downloadingIds) downloadProgress[item.id]?.fraction else null,
+            itemsIndexed(cachedOnlyItems) { index, item ->
+                UnifiedListRow(
+                    state = UnifiedListRowState(
+                        icon = Icons.Default.MusicNote,
+                        title = item.name,
+                        subtitle = item.artistText,
+                        selected = item.id in selectedIds,
+                        selectionMode = selectionMode,
+                        isCurrent = pbState.current?.id == item.id,
+                        isPlaying = pbState.isPlaying,
+                        cached = item.id in cachedIds,
+                        offline = offline,
+                        downloadProgressFraction = if (item.id in downloadingIds) downloadProgress[item.id]?.fraction else null,
+                        showBadge = true,
+                    ),
                     onClick = { if (selectionMode) viewModel.toggleSongSelection(item.id) else viewModel.playTrack(item) },
                     onLongClick = {
                         if (selectionMode) viewModel.toggleSongSelection(item.id)
                         else viewModel.beginSelectionFromSwipe(item.id)
                     },
-                    onSwipeLeft = { if (selectionMode) viewModel.selectRangeFromSwipe(item.id, cachedOnlyItems.map { it.id }) else viewModel.beginSelectionFromSwipe(item.id) })
+                    onSwipeLeft = { if (selectionMode) viewModel.selectRangeFromSwipe(item.id, cachedOnlyItems.map { it.id }) else viewModel.beginSelectionFromSwipe(item.id) },
+                    modifier = Modifier
+                        .unifiedStaggeredEntrance(index)
+                        .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
+                        .transformedHeight(this, transformationSpec),
+                )
             }
         }
         if (selectionMode && cachedOnlyItems.isNotEmpty()) {
@@ -303,7 +316,8 @@ private fun rememberSongListAnchor(
 }
 
 /**
- * 歌曲列表通用脚手架（WearOS 6 风格字母滚动条），逻辑与原版逐行一致。
+ * 歌曲列表通用脚手架（WearOS 6 风格字母滚动条），逻辑与原版逐行一致；
+ * t16：字母环其余字母色取 UnifiedColors.TextSecondary（契约 §4.2-3）。
  * （WearJellyApp.kt 中同名组件为 private，此处为本文件私有副本。）
  */
 @Composable
@@ -456,7 +470,7 @@ private fun AlphabetListScaffold(
                                     text = l,
                                     fontSize = fontSize.sp,
                                     fontWeight = if (isCenter) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isCenter) MaterialTheme.colorScheme.onBackground else Color(0xFF9DB8E8),
+                                    color = if (isCenter) UnifiedColors.TextOnBackground else UnifiedColors.TextSecondary,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.graphicsLayer { this.alpha = alpha }
                                 )
@@ -466,7 +480,7 @@ private fun AlphabetListScaffold(
                 }
 
                 // 手势层：仅右缘窄条；竖向意图整段消费（允许手指弧线漂移），横向意图立即放行
-                val stripWidthDp = INDEX_STRIP_WIDTH_DP.dp
+                val stripWidthDp = UnifiedDim.IndexStripWidth
                 val ringTop = ringY(0)
                 val ringBottom = ringY(RING_LETTERS.length - 1)
                 fun nearestLetterIdx(y: Float): Int {
@@ -583,54 +597,6 @@ private fun FadingEdgeText(
                     .height(style.fontSize.value.dp * 1.4f)
                     .background(Brush.horizontalGradient(listOf(Color.Transparent, fadeColor)))
             )
-        }
-    }
-}
-
-/**
- * 多选模式固定底部操作栏（单行）：退出多选 / 已选 N 首 / 更多。
- * 批量操作收进"更多"二级页（BatchActionsScreen）。
- * （WearJellyApp.kt 中同名组件为 private，此处为本文件私有副本；t30 随缺失的多选栏一并补回。）
- */
-@Composable
-private fun MultiSelectBar(
-    selectedCount: Int,
-    onExit: () -> Unit,
-    onMore: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .padding(bottom = 8.dp)
-            // 圆形表盘底部可视宽度收窄，避免两端文字被圆边裁剪（MT-005 真机反馈）
-            .fillMaxWidth(0.74f)
-            .clip(RoundedCornerShape(percent = 50))
-            .background(Color(0xCC14202F))
-            .padding(horizontal = 6.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Button(
-            onClick = onExit,
-            modifier = Modifier.height(30.dp),
-            colors = solidButtonColors(Color(0xFF4A5568))
-        ) {
-            Text(Copy.EXIT_SELECTION, style = MaterialTheme.typography.bodyExtraSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
-        }
-        Text(
-            text = Copy.selectedCount(selectedCount),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            modifier = Modifier.weight(1f)
-        )
-        Button(
-            onClick = onMore,
-            modifier = Modifier.height(30.dp),
-            colors = solidButtonColors(Color(0xFF22304A))
-        ) {
-            Text(Copy.MORE, style = MaterialTheme.typography.bodyExtraSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
         }
     }
 }

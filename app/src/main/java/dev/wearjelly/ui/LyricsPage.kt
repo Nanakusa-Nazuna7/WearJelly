@@ -24,19 +24,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.wear.compose.material3.Button
-import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.CircularProgressIndicator
-import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.ScreenScaffold
-import androidx.wear.compose.material3.SurfaceTransformation
-import androidx.wear.compose.material3.Text
-import androidx.wear.compose.material3.TextDefaults
-import androidx.wear.compose.material3.lazy.rememberTransformationSpec
-import androidx.wear.compose.material3.lazy.transformedHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -54,26 +44,36 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.CircularProgressIndicator
+import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.TextDefaults
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
 import dev.wearjelly.data.LyricsFontSize
+import dev.wearjelly.ui.theme.UnifiedColors
+import dev.wearjelly.ui.theme.UnifiedDim
+import dev.wearjelly.ui.theme.UnifiedPillRow
+import dev.wearjelly.ui.theme.UnifiedScaffold
+import dev.wearjelly.ui.theme.UnifiedSectionHeader
+import dev.wearjelly.ui.theme.unifiedFadeIn
+import dev.wearjelly.ui.theme.unifiedStaggeredEntrance
 import kotlinx.coroutines.delay
 
 /**
- * 歌词页（REQ-LYRICS-PAGE-002）：显示效果与第一版完全一致——
- * TransformingLazyColumn 全量歌词行列表（M3 变换动效、当前行 primary/其余 LightGray），
- * 只叠加新功能：
- * - 进入：HomePlayer 左滑（唯一入口）；退出：右滑 / 返回键 → 回 HomePlayer。
- * - 贴边环形进度条（细环、不可拖动）+ 顶部中央时刻。
- * - 点击歌词行 = 预览（D1），2 秒内再点确认 seek；预览行白色、右缘字母条风格时间戳。
- * - 自动滚动跟随播放（手动滚动后 3s 内暂停；预览中暂停）；seek 后立即同步。
- * - 长按空白 → 歌词设置二级菜单（字号三档 / 每歌偏移）。
- *
- * t7 M3 规范化契约（t1 §6 #7/#8）：纯 androidx.wear.compose.material3——零 M2 导入、
- * 不引入 Horologist（环形进度/预览/自动跟随/设置均为自研保留，色/字走 MaterialTheme），
- * 滚动（自动跟随+手动暂停 3s）/环形进度（非拖动细环）/歌词设置功能零丢失。
+ * 歌词页（REQ-LYRICS-PAGE-002）—— t17 统一风格改造（docs/unified-style-contract.md §4.2-7）：
+ * - 视觉全部走 ui/theme/Unified.kt 令牌：黑底 UnifiedColors.Background、
+ *   贴边环形进度轨道 ProgressTrack / 已播 Accent、顶部时刻胶囊 OverlayScrim + CornerCard、
+ *   当前行 bodyLarge Bold Accent、非当前行 TextSecondary；零硬编码背景色。
+ * - 交互零丢失：点击行预览（2 秒内再点确认 seek）、自动跟随（手动滚动 3s 抑制、预览中暂停）、
+ *   长按空白进歌词设置（字号三档 / 每歌偏移）、已缓存绿点角标。
+ * - 动效规范 §2：歌词行不逐行动画，仅状态块（加载/无词/错误）unifiedFadeIn()；
+ *   预览时间戳保留方向感知的纵向滑动切换。
  */
 @Composable
 internal fun LyricsPage(viewModel: AppViewModel) {
@@ -143,19 +143,18 @@ internal fun LyricsPage(viewModel: AppViewModel) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(UnifiedColors.Background)
             .pointerInput(Unit) {
                 detectTapGestures(onLongPress = { viewModel.navigate(AppScreen.LyricsSettings) })
             }
     ) {
-        // 叠加层 1：贴边环形进度（细环、不可拖、与全页同一 primary）
-        val ringColor = MaterialTheme.colorScheme.primary
+        // 叠加层 1：贴边环形进度（细环、不可拖；轨道 ProgressTrack、已播 Accent）
         Canvas(Modifier.fillMaxSize()) {
             val stroke = 3.dp.toPx()
             val inset = 2.dp.toPx() + stroke / 2f
             val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
             drawArc(
-                color = Color(0xFF1B2A40),
+                color = UnifiedColors.ProgressTrack,
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -165,7 +164,7 @@ internal fun LyricsPage(viewModel: AppViewModel) {
             )
             if (ringFraction > 0f) {
                 drawArc(
-                    color = ringColor,
+                    color = UnifiedColors.Accent,
                     startAngle = -90f,
                     sweepAngle = 360f * ringFraction,
                     useCenter = false,
@@ -176,13 +175,13 @@ internal fun LyricsPage(viewModel: AppViewModel) {
             }
         }
 
-        // 叠加层 2：顶部中央时刻（预览时白色）+ 预览提示；半透明胶囊底避免与滚动歌词行重叠混排
+        // 叠加层 2：顶部中央时刻胶囊（预览时白字，常态 Accent；OverlayScrim 底 + CornerCard 圆角）
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 6.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xCC14202F))
+                .clip(RoundedCornerShape(UnifiedDim.CornerCard))
+                .background(UnifiedColors.OverlayScrim)
                 .padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -190,10 +189,14 @@ internal fun LyricsPage(viewModel: AppViewModel) {
                 text = formatTime(displayMs),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = if (preview != null) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.primary
+                color = if (preview != null) UnifiedColors.TextPrimary else UnifiedColors.Accent
             )
             if (preview != null) {
-                Text("预览中 · 再点确认跳转", style = MaterialTheme.typography.bodyExtraSmall, color = MaterialTheme.colorScheme.outlineVariant)
+                Text(
+                    "预览中 · 再点确认跳转",
+                    style = MaterialTheme.typography.bodyExtraSmall,
+                    color = UnifiedColors.TextTertiary
+                )
             }
         }
 
@@ -214,7 +217,7 @@ internal fun LyricsPage(viewModel: AppViewModel) {
                         text = formatTime(timeMs),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        color = UnifiedColors.TextPrimary,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(end = 10.dp)
                     )
@@ -224,11 +227,11 @@ internal fun LyricsPage(viewModel: AppViewModel) {
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .size(width = 3.dp, height = 22.dp)
-                    .background(MaterialTheme.colorScheme.primary, CircleShape)
+                    .background(UnifiedColors.Accent, CircleShape)
             )
         }
 
-        // ===== v1 原样：全量歌词行列表（M3 TransformingLazyColumn 变换动效与第一版一致）=====
+        // ===== 全量歌词行列表（歌词行不逐行动画；状态块 unifiedFadeIn）=====
         ScreenScaffold(scrollState = listState) { contentPadding ->
         TransformingLazyColumn(
             contentPadding = contentPadding,
@@ -249,7 +252,7 @@ internal fun LyricsPage(viewModel: AppViewModel) {
                 },
             state = listState,
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(UnifiedDim.ListGap)
         ) {
             item {
                 Row(
@@ -261,7 +264,7 @@ internal fun LyricsPage(viewModel: AppViewModel) {
                     Text(
                         text = "歌词",
                         style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        color = UnifiedColors.Accent
                     )
                     if (item != null && item.id in cachedIds) {
                         Spacer(Modifier.width(5.dp))
@@ -277,33 +280,55 @@ internal fun LyricsPage(viewModel: AppViewModel) {
 
             if (lyricsUi.loading) {
                 item {
-                    CircularProgressIndicator(modifier = Modifier.padding(16.dp)
-                        .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
-                        .transformedHeight(this, transformationSpec))
+                    CircularProgressIndicator(
+                        modifier = Modifier.padding(16.dp)
+                            .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
+                            .transformedHeight(this, transformationSpec)
+                            .unifiedFadeIn()
+                    )
                 }
             } else if (lyricsUi.notFound) {
                 item {
-                    Text("纯音乐，请欣赏", color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding).transformedHeight(this, transformationSpec))
+                    Text(
+                        "纯音乐，请欣赏",
+                        color = UnifiedColors.TextSecondary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier
+                            .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
+                            .transformedHeight(this, transformationSpec)
+                            .unifiedFadeIn()
+                    )
                 }
             } else if (lyricsUi.error != null) {
                 item {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
-                            .transformedHeight(this, transformationSpec)) {
-                        Text("歌词加载失败", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-                        Spacer(Modifier.height(6.dp))
-                        Button(
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
+                            .transformedHeight(this, transformationSpec)
+                            .unifiedFadeIn()
+                    ) {
+                        Text("歌词加载失败", color = UnifiedColors.Failure, style = MaterialTheme.typography.labelSmall)
+                        Spacer(Modifier.height(UnifiedDim.SpaceS))
+                        UnifiedPillRow(
+                            text = "重试",
                             onClick = { viewModel.loadLyrics(force = true) },
-                            modifier = Modifier.height(34.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface)
-                        ) {
-                            Text("重试", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                        }
+                            height = 44.dp,
+                            textStyle = MaterialTheme.typography.labelSmall,
+                        )
                     }
                 }
             } else if (lyrics == null || lyrics.lines.isEmpty()) {
                 item {
-                    Text("纯音乐，请欣赏", color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding).transformedHeight(this, transformationSpec))
+                    Text(
+                        "纯音乐，请欣赏",
+                        color = UnifiedColors.TextSecondary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier
+                            .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
+                            .transformedHeight(this, transformationSpec)
+                            .unifiedFadeIn()
+                    )
                 }
             } else {
                 itemsIndexed(lyrics.lines) { index, line ->
@@ -327,9 +352,9 @@ internal fun LyricsPage(viewModel: AppViewModel) {
                         style = style.copy(
                             fontWeight = if (isCurrent || isPreview) FontWeight.Bold else FontWeight.Normal,
                             color = when {
-                                isPreview -> MaterialTheme.colorScheme.onBackground
-                                isCurrent -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                isPreview -> UnifiedColors.TextPrimary
+                                isCurrent -> UnifiedColors.Accent
+                                else -> UnifiedColors.TextSecondary
                             }
                         ),
                         modifier = Modifier
@@ -351,7 +376,12 @@ internal fun LyricsPage(viewModel: AppViewModel) {
     }
 }
 
-/** 歌词设置二级菜单（长按歌词页进入）：字号三档 + 每歌偏移。视觉风格与全站一致。 */
+/**
+ * 歌词设置二级菜单（长按歌词页进入）：字号三档 + 每歌偏移。
+ * t17 统一风格（§4.2-8）：UnifiedScaffold + UnifiedSectionHeader；字号三档为大胶囊
+ * （52dp，选中 Accent 面/AccentDeep 字 + “✓ ” 前缀，未选中 SurfacePill/TextPrimary）；
+ * 偏移步进与重置/返回为 44dp 统一胶囊；入场 stagger。
+ */
 @Composable
 internal fun LyricsSettingsScreen(viewModel: AppViewModel) {
     val pbState by viewModel.playbackState.collectAsState()
@@ -362,54 +392,70 @@ internal fun LyricsSettingsScreen(viewModel: AppViewModel) {
     val listState = rememberTransformingLazyColumnState()
     val transformationSpec = rememberTransformationSpec()
 
-    ScreenScaffold(scrollState = listState) { contentPadding ->
+    UnifiedScaffold(scrollState = listState) { contentPadding ->
     TransformingLazyColumn(
         contentPadding = contentPadding,
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = UnifiedDim.ScreenHPadding),
         state = listState,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(UnifiedDim.ListGap)
     ) {
         item {
-            Text(
+            UnifiedSectionHeader(
                 text = "歌词设置",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 12.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
                     .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
                     .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(0)
             )
         }
 
         item {
-            Text("字号", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outlineVariant,
-                modifier = Modifier.minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
-                    .transformedHeight(this, transformationSpec))
+            Text(
+                "字号",
+                style = MaterialTheme.typography.labelSmall,
+                color = UnifiedColors.TextSecondary,
+                modifier = Modifier
+                    .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(1)
+            )
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
-                    .transformedHeight(this, transformationSpec)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(UnifiedDim.SpaceS),
+                modifier = Modifier
+                    .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(2)
+            ) {
                 LyricsFontSize.entries.forEach { size ->
-                    Button(
+                    val selected = fontSize == size
+                    UnifiedPillRow(
+                        text = if (selected) "✓ ${size.displayName}" else size.displayName,
                         onClick = { viewModel.setLyricsFontSize(size) },
-                        modifier = Modifier.height(34.dp),
-                        colors = if (fontSize == size) {
-                            ButtonDefaults.buttonColors()
-                        } else {
-                            ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface)
-                        }
-                    ) {
-                        Text(size.displayName, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                    }
+                        modifier = Modifier.weight(1f),
+                        height = UnifiedDim.PillHeight,
+                        container = if (selected) UnifiedColors.Accent else UnifiedColors.SurfacePill,
+                        contentColor = if (selected) UnifiedColors.AccentDeep else UnifiedColors.TextPrimary,
+                        textStyle = MaterialTheme.typography.labelSmall,
+                    )
                 }
             }
         }
 
         item {
-            Text("歌词偏移（当前歌曲）", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outlineVariant,
-                modifier = Modifier.minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
-                    .transformedHeight(this, transformationSpec))
+            Text(
+                "歌词偏移（当前歌曲）",
+                style = MaterialTheme.typography.labelSmall,
+                color = UnifiedColors.TextSecondary,
+                modifier = Modifier
+                    .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(3)
+            )
         }
         item {
             val seconds = currentOffset / 1000.0
@@ -417,56 +463,76 @@ internal fun LyricsSettingsScreen(viewModel: AppViewModel) {
                 text = (if (currentOffset > 0) "+" else "") +
                     String.format(java.util.Locale.US, "%.1f", seconds) + "s",
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onBackground,
+                color = UnifiedColors.TextPrimary,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
+                modifier = Modifier
+                    .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
                     .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(4)
             )
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
-                    .transformedHeight(this, transformationSpec)) {
-                Button(
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(UnifiedDim.SpaceS),
+                modifier = Modifier
+                    .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(5)
+            ) {
+                UnifiedPillRow(
+                    text = "-0.5s",
                     onClick = { viewModel.adjustLyricsOffset(-500L) },
-                    modifier = Modifier.height(34.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface)
-                ) {
-                    Text("-0.5s", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                }
-                Button(
+                    modifier = Modifier.weight(1f),
+                    height = 44.dp,
+                    textStyle = MaterialTheme.typography.labelSmall,
+                )
+                UnifiedPillRow(
+                    text = "+0.5s",
                     onClick = { viewModel.adjustLyricsOffset(500L) },
-                    modifier = Modifier.height(34.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface)
-                ) {
-                    Text("+0.5s", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                }
-                Button(
-                    onClick = { viewModel.resetLyricsOffset() },
-                    modifier = Modifier.height(34.dp),
-                    colors = solidButtonColors(Color(0xFF4A5568))
-                ) {
-                    Text("重置", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
-                }
+                    modifier = Modifier.weight(1f),
+                    height = 44.dp,
+                    textStyle = MaterialTheme.typography.labelSmall,
+                )
             }
         }
 
         item {
-            Text("偏移仅对当前歌曲记忆，重启后仍生效", style = MaterialTheme.typography.bodyExtraSmall, color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
-                    .transformedHeight(this, transformationSpec))
+            UnifiedPillRow(
+                text = "重置",
+                onClick = { viewModel.resetLyricsOffset() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(6),
+                height = 44.dp,
+                textStyle = MaterialTheme.typography.labelSmall,
+            )
+        }
+
+        item {
+            Text(
+                "偏移仅对当前歌曲记忆，重启后仍生效",
+                style = MaterialTheme.typography.bodyExtraSmall,
+                color = UnifiedColors.TextTertiary,
+                modifier = Modifier
+                    .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(7)
+            )
         }
         item {
-            Button(
+            UnifiedPillRow(
+                text = "返回",
                 onClick = { viewModel.goBack() },
-                modifier = Modifier.fillMaxWidth().height(36.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
                     .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Text("返回", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-            }
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(8),
+                height = 44.dp,
+                textStyle = MaterialTheme.typography.labelSmall,
+            )
         }
     }
     }

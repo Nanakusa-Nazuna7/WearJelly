@@ -41,6 +41,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
+// t22 统一风格（§6 缺口③）：颜色令牌化，仅换色，布局与 seek 手势不动
+import dev.wearjelly.ui.theme.UnifiedColors
+
 /** 进度条几何换算（纯函数，JVM 单测用）。 */
 internal object SeekLogic {
     /** 拖动目标时刻：起点时刻 + 水平位移按条宽线性映射到总时长，夹在 [0, totalMs]。 */
@@ -102,7 +105,7 @@ internal fun SeekableProgressBar(
                     modifier = Modifier
                         .offset { IntOffset((xPx - bubbleWidthPx / 2f).roundToInt(), 0) }
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xCC223044))
+                        .background(UnifiedColors.OverlayScrim)
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }

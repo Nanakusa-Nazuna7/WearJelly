@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -37,6 +36,11 @@ import com.google.android.horologist.media.ui.material3.composables.Section
 import com.google.android.horologist.media.ui.material3.composables.SectionedList
 import dev.wearjelly.data.JellyfinItem
 import dev.wearjelly.data.LibraryKind
+import dev.wearjelly.ui.theme.UnifiedColors
+import dev.wearjelly.ui.theme.UnifiedMultiSelectBar
+import dev.wearjelly.ui.theme.UnifiedSectionHeader
+import dev.wearjelly.ui.theme.unifiedFadeIn
+import dev.wearjelly.ui.theme.unifiedStaggeredEntrance
 
 /**
  * t6 播放队列（docs/horologist-migration.md §6 映射 #6，Horologist）：
@@ -92,7 +96,13 @@ internal fun HorologistQueueScreen(
     )
 
     Box(Modifier.fillMaxSize()) {
-        ScreenScaffold(scrollState = scrollState) {
+        ScreenScaffold(
+            scrollState = scrollState,
+            // t22 契约 §0：黑底统一（Unified.kt Background #0E0E12）
+            modifier = Modifier
+                .fillMaxSize()
+                .background(UnifiedColors.Background),
+        ) {
             SectionedList(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
                 scrollState = scrollState,
@@ -112,8 +122,9 @@ internal fun HorologistQueueScreen(
                             onClick = { onNavigate(AppScreen.Confirm(ConfirmAction.CLEAR_QUEUE)) },
                             modifier = Modifier
                                 .fillMaxWidth(0.8f)
-                                .height(36.dp),
-                            colors = solidButtonColors(Color(0xFF4A1515)),
+                                .height(36.dp)
+                                .unifiedFadeIn(),
+                            colors = solidButtonColors(UnifiedColors.DangerSurface),
                         ) {
                             Text(
                                 "清空队列",
@@ -139,9 +150,7 @@ internal fun HorologistQueueScreen(
                         section(list = group.range.toList()) {
                             if (group.title != null) {
                                 header {
-                                    ListHeader(modifier = Modifier.padding(bottom = 12.dp)) {
-                                        Text(group.title)
-                                    }
+                                    UnifiedSectionHeader(text = group.title)
                                 }
                             }
                             loaded { index ->
@@ -158,7 +167,9 @@ internal fun HorologistQueueScreen(
                                         } else {
                                             MaterialTheme.colorScheme.outline
                                         },
-                                        modifier = Modifier.width(24.dp),
+                                        modifier = Modifier
+                                            .width(24.dp)
+                                            .unifiedStaggeredEntrance(index),
                                     )
                                     LibraryItemRow(
                                         item = item,
@@ -202,7 +213,7 @@ internal fun HorologistQueueScreen(
         }
 
         if (selectionMode) {
-            MultiSelectBar(
+            UnifiedMultiSelectBar(
                 selectedCount = selectedIds.size,
                 onExit = { viewModel.exitSelectionMode() },
                 onMore = {
@@ -307,46 +318,4 @@ private fun rememberQueueListAnchor(
     }
 }
 
-/** 多选底栏（原 WearJellyApp.kt:1601 private 同名副本，本任务不可改原文件）。 */
-@Composable
-private fun MultiSelectBar(
-    selectedCount: Int,
-    onExit: () -> Unit,
-    onMore: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .padding(bottom = 8.dp)
-            // 圆形表盘底部可视宽度收窄，避免两端文字被圆边裁剪（MT-005 真机反馈）
-            .fillMaxWidth(0.74f)
-            .clip(RoundedCornerShape(percent = 50))
-            .background(Color(0xCC14202F))
-            .padding(horizontal = 6.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Button(
-            onClick = onExit,
-            modifier = Modifier.height(30.dp),
-            colors = solidButtonColors(Color(0xFF4A5568))
-        ) {
-            Text(Copy.EXIT_SELECTION, style = MaterialTheme.typography.bodyExtraSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
-        }
-        Text(
-            text = Copy.selectedCount(selectedCount),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            modifier = Modifier.weight(1f)
-        )
-        Button(
-            onClick = onMore,
-            modifier = Modifier.height(30.dp),
-            colors = solidButtonColors(Color(0xFF22304A))
-        ) {
-            Text(Copy.MORE, style = MaterialTheme.typography.bodyExtraSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
-        }
-    }
-}
+

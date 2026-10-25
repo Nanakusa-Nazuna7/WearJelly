@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -63,96 +62,35 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.ButtonColors
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
-import androidx.wear.compose.material3.ColorScheme
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.MotionScheme
 import androidx.wear.compose.material3.SwipeToDismissBox
 import androidx.wear.compose.material3.Text
-import androidx.wear.compose.material3.Typography
 import androidx.wear.compose.material3.contentColorFor
 import dev.wearjelly.data.JellyfinItem
 import dev.wearjelly.data.LibraryKind
+import dev.wearjelly.ui.theme.UnifiedColorScheme
+import dev.wearjelly.ui.theme.UnifiedColors
+import dev.wearjelly.ui.theme.UnifiedMotion
+import dev.wearjelly.ui.theme.UnifiedTypography
 import kotlin.math.abs
 
-private val WearThemeColors = ColorScheme(
-    primary = Color(0xFF8CB4FF),
-    primaryDim = Color(0xFF5B8DEF),
-    secondary = Color(0xFF64B5F6),
-    background = Color(0xFF000000),
-    surfaceContainer = Color(0xFF1E1E1E),
-    onPrimary = Color(0xFF001A40),
-    onSecondary = Color(0xFF001A40),
-    onBackground = Color(0xFFFFFFFF),
-    onSurface = Color(0xFFE0E0E0),
-    // 次级文本三档（原散落的灰色字面量收口到主题：轮廓 / 次级提示 / 浅灰内容）
-    outline = Color.Gray,
-    outlineVariant = Color(0xFF8A93A5),
-    onSurfaceVariant = Color.LightGray,
-    onError = Color(0xFFFFFFFF),
-    error = Color(0xFFFF6B6B)
-)
-
-/** 业务状态强调色（M3 ColorScheme 无 success 位）：已缓存绿，缓存失败红。 */
-internal val StatusGreen = Color(0xFF7BD88F)
-internal val StatusRed = Color(0xFFE05A5A)
+// t21 主题接线（契约 §1/§6-①）：颜色与排版统一来自 ui/theme/Unified.kt，
+// 导航壳不再持有本地 ColorScheme / Typography 定义；
+// MaterialTheme 在 WearJellyApp() 内直接引用 UnifiedColorScheme / UnifiedTypography。
 
 /**
- * 统一排版（t4：一个 MaterialTheme 只出一套 typography）。
- * 尺寸对齐迁移前 Wear M2 视觉，避免默认 M3 token 漂移：
- * titleSmall=原 title3 16sp、labelLarge=原 button 15sp、labelMedium=原 caption1 14sp、
- * labelSmall=原 caption2 12sp、bodyLarge=原 body1 16sp、bodyMedium=原 body2 14sp、
- * bodyExtraSmall=原 caption3 10sp（吸收 9/10sp 字面量），其余走 M3 默认。
+ * 业务状态强调色别名（M3 ColorScheme 无 success 位）：已缓存绿 / 缓存失败红。
+ * LyricsPage / HorologistPlayerScreen 按同包 internal 名引用，此处收敛为
+ * UnifiedColors 的转发别名（单一 token 来源，数值不变）。
  */
-private val WearThemeTypography = Typography(
-    titleSmall = TextStyle(
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Medium,
-        lineHeight = 20.sp,
-        letterSpacing = 0.2.sp
-    ),
-    labelLarge = TextStyle(
-        fontSize = 15.sp,
-        fontWeight = FontWeight.Bold,
-        lineHeight = 19.sp,
-        letterSpacing = 0.38.sp
-    ),
-    labelMedium = TextStyle(
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Medium,
-        lineHeight = 18.sp,
-        letterSpacing = 0.1.sp
-    ),
-    labelSmall = TextStyle(
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Medium,
-        lineHeight = 16.sp,
-        letterSpacing = 0.1.sp
-    ),
-    bodyLarge = TextStyle(
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Normal,
-        lineHeight = 20.sp,
-        letterSpacing = 0.18.sp
-    ),
-    bodyMedium = TextStyle(
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Normal,
-        lineHeight = 18.sp,
-        letterSpacing = 0.2.sp
-    ),
-    bodyExtraSmall = TextStyle(
-        fontSize = 10.sp,
-        fontWeight = FontWeight.Normal,
-        lineHeight = 14.sp,
-        letterSpacing = 0.1.sp
-    )
-)
+internal val StatusGreen = UnifiedColors.StatusGreen
+internal val StatusRed = UnifiedColors.Failure
 
 /**
  * M2 `solidButtonColors(X)` 的 M3 等价：
@@ -169,8 +107,8 @@ internal fun solidButtonColors(backgroundColor: Color): ButtonColors =
 @Composable
 fun WearJellyApp(viewModel: AppViewModel) {
     MaterialTheme(
-        colorScheme = WearThemeColors,
-        typography = WearThemeTypography,
+        colorScheme = UnifiedColorScheme,
+        typography = UnifiedTypography,
         motionScheme = MotionScheme.standard()
     ) {
         val uiState by viewModel.uiState.collectAsState()
@@ -208,20 +146,31 @@ fun WearJellyApp(viewModel: AppViewModel) {
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
                 ) {
-                    // 页面转场：Player↔Lyrics 左右滑动呼应（左滑进歌词页从右滑入，不再闪现），其余快速淡入淡出
+                    // t21 页面转场（契约 §2.2）：方向由 backStack 深度判定——深度增 = push（新页从右滑入），
+                    // 深度减 = pop（退回左移出）；pop 时被弹出的 initial 已不在栈中，按 initial 缺席判 pop
+                    //（含登录/注销整栈替换边界）。Player↔Lyrics 保留现有特判：恒 push / 恒 pop。
+                    // 时长与缓动取 UnifiedMotion 令牌（DurationEnter 300 / DurationExit 180 / EaseEmphasized）。
                     AnimatedContent(
                         targetState = uiState.screen,
                         transitionSpec = {
                             val pushToLyrics = initialState is AppScreen.Player && targetState is AppScreen.Lyrics
                             val backToPlayer = initialState is AppScreen.Lyrics && targetState is AppScreen.Player
+                            // 方向判定：initialState 仍在栈中且 target 更深 → push；
+                            // initial 已被弹出（栈中缺席）或 target 更浅 → pop
+                            val stack = uiState.backStack
+                            val initialDepth = stack.indexOf(initialState)
+                            val targetDepth = stack.indexOf(targetState)
+                            val push = pushToLyrics || (initialDepth >= 0 && targetDepth > initialDepth)
+                            val pop = backToPlayer || (!push && (initialDepth < 0 || targetDepth < initialDepth))
                             when {
-                                pushToLyrics ->
-                                    (slideInHorizontally { it } + fadeIn(tween(340, easing = FastOutSlowInEasing))) togetherWith
-                                        (slideOutHorizontally { -it / 3 } + fadeOut(tween(340, easing = FastOutSlowInEasing)))
-                                backToPlayer ->
-                                    (slideInHorizontally { -it / 3 } + fadeIn(tween(340, easing = FastOutSlowInEasing))) togetherWith
-                                        (slideOutHorizontally { it } + fadeOut(tween(340, easing = FastOutSlowInEasing)))
-                                else -> fadeIn(tween(340, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(160, easing = CubicBezierEasing(0.4f, 0f, 0.6f, 1f)))
+                                push ->
+                                    (slideInHorizontally { it } + fadeIn(tween(UnifiedMotion.DurationEnter, easing = UnifiedMotion.EaseEmphasized))) togetherWith
+                                        (slideOutHorizontally { -it / 3 } + fadeOut(tween(UnifiedMotion.DurationEnter, easing = UnifiedMotion.EaseEmphasized)))
+                                pop ->
+                                    (slideInHorizontally { -it / 3 } + fadeIn(tween(UnifiedMotion.DurationEnter, easing = UnifiedMotion.EaseEmphasized))) togetherWith
+                                        (slideOutHorizontally { it } + fadeOut(tween(UnifiedMotion.DurationEnter, easing = UnifiedMotion.EaseEmphasized)))
+                                else -> fadeIn(tween(UnifiedMotion.DurationEnter, easing = UnifiedMotion.EaseStandard)) togetherWith
+                                    fadeOut(tween(UnifiedMotion.DurationExit, easing = UnifiedMotion.EaseStandard))
                             }
                         },
                         label = "screen"
@@ -298,7 +247,8 @@ fun WearJellyApp(viewModel: AppViewModel) {
                 } else {
                     SwipeToDismissBox(
                         onDismissed = { viewModel.goBack() },
-                        userSwipeEnabled = !showVolume,
+                        // 契约 §3.2 返回优先级：音量面板打开或多选模式激活时禁用整页滑动返回
+                        userSwipeEnabled = !showVolume && !uiState.selectionMode,
                         modifier = Modifier.fillMaxSize(),
                         content = { isBackground ->
                             if (isBackground) {
@@ -489,8 +439,8 @@ internal fun LibraryItemRow(
     val unavailableOffline = offline && !cached
     val rowBg = when {
         selected -> MaterialTheme.colorScheme.primary
-        isCurrent -> Color(0xFF123B63)
-        else -> Color(0xFF242228)
+        isCurrent -> UnifiedColors.RowCurrent
+        else -> UnifiedColors.SurfacePill
     }
     val rowAlpha = if (unavailableOffline) 0.45f else 1f
     Box(

@@ -1,11 +1,11 @@
 package dev.wearjelly.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,8 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
@@ -31,33 +31,30 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
-import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
-import androidx.wear.compose.material3.ListHeader
-import androidx.wear.compose.material3.ListHeaderDefaults
 import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.ScreenScaffold
-import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TextDefaults
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
+import dev.wearjelly.ui.theme.UnifiedColors
+import dev.wearjelly.ui.theme.UnifiedDim
+import dev.wearjelly.ui.theme.UnifiedPillRow
+import dev.wearjelly.ui.theme.UnifiedScaffold
+import dev.wearjelly.ui.theme.UnifiedSectionHeader
+import dev.wearjelly.ui.theme.unifiedFadeIn
+import dev.wearjelly.ui.theme.unifiedStaggeredEntrance
 
 /**
- * t12 登录页（docs/horologist-migration.md §6 映射 #1，M3 表单）：
- * - §6 契约 = TLC + Button + 自绘 [LoginTextField]（Wear Material3 无 OutlinedTextField，
- *   按官方迁移指引维持自绘）+ 20dp CircularProgressIndicator；
- * - 登录流程零丢失：标题"登录 Jellyfin"、错误提示（error 色，出现即显示）、
- *   服务器地址（Uri 键盘/Next）、用户名（Next）、密码（PasswordVisualTransformation/Password/Done）
- *   三输入框、登录按钮（enabled=!submitting，提交中转圈、否则"登录"，点击先 clearFocus 再 viewModel.login()）；
- * - 本屏无导航调用（登录成功由 [AppViewModel] 内部会话处理），签名与原屏一致；
- * - [LoginTextField] 是 WearJellyApp.kt 同名私有助手的逐字等价副本（该文件本任务不可改，private 跨文件不可见）。
- *
- * t15 接线示例：
- * ```
- * is AppScreen.Login -> HorologistLoginScreen(viewModel, uiState.login)
- * ```
+ * 登录页（统一风格改造 t13，契约 docs/unified-style-contract.md §4.2-1）：
+ * - 骨架 UnifiedScaffold（黑底）+ 标题 UnifiedSectionHeader（titleSmall/Accent）；
+ * - 输入框：圆角 CornerInput(10dp)、底 CardBg、未聚焦边框 1dp SurfaceDim、聚焦 1.5dp Accent；
+ * - 登录按钮 = UnifiedPillRow（52dp、Accent 面、labelLarge、前景 AccentDeep）；
+ *   提交中内容换 22dp CircularProgressIndicator 且 alpha 0.45 禁点；
+ * - 动效：错误文案 unifiedFadeIn，三输入框+按钮 unifiedStaggeredEntrance 依次入场，
+ *   胶囊按压 unifiedPressable（UnifiedPillRow 内置）。
+ * - 登录流程零丢失：Uri/Next、Next、Password/Done 三输入框 + clearFocus 后 viewModel.login()。
  */
 @Composable
 internal fun HorologistLoginScreen(viewModel: AppViewModel, loginUi: LoginUi) {
@@ -65,38 +62,39 @@ internal fun HorologistLoginScreen(viewModel: AppViewModel, loginUi: LoginUi) {
     val transformationSpec = rememberTransformationSpec()
     val focusManager = LocalFocusManager.current
 
-    ScreenScaffold(scrollState = listState) { contentPadding ->
+    UnifiedScaffold(scrollState = listState) { contentPadding ->
     TransformingLazyColumn(
         contentPadding = contentPadding,
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = UnifiedDim.ScreenHPadding),
         state = listState,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(UnifiedDim.ListGap)
     ) {
         item {
-            ListHeader(
-                modifier = Modifier.fillMaxWidth()
+            UnifiedSectionHeader(
+                text = "登录 Jellyfin",
+                modifier = Modifier
+                    .fillMaxWidth()
                     .minimumVerticalContentPadding(
-                        ListHeaderDefaults.minimumTopListContentPadding,
-                        ListHeaderDefaults.minimumBottomListContentPadding
+                        TextDefaults.minimumTopListContentPadding,
+                        TextDefaults.minimumBottomListContentPadding
                     )
-                    .transformedHeight(this, transformationSpec),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Text("登录 Jellyfin", maxLines = 1)
-            }
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(0),
+            )
         }
 
         if (loginUi.error != null) {
             item {
                 Text(
                     text = loginUi.error,
-                    color = MaterialTheme.colorScheme.error,
+                    color = UnifiedColors.Failure,
                     style = MaterialTheme.typography.labelSmall,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
                         .transformedHeight(this, transformationSpec)
+                        .unifiedFadeIn()
                 )
             }
         }
@@ -111,6 +109,7 @@ internal fun HorologistLoginScreen(viewModel: AppViewModel, loginUi: LoginUi) {
                     .fillMaxWidth(0.9f)
                     .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
                     .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(1)
             )
         }
 
@@ -124,6 +123,7 @@ internal fun HorologistLoginScreen(viewModel: AppViewModel, loginUi: LoginUi) {
                     .fillMaxWidth(0.9f)
                     .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
                     .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(2)
             )
         }
 
@@ -138,40 +138,46 @@ internal fun HorologistLoginScreen(viewModel: AppViewModel, loginUi: LoginUi) {
                     .fillMaxWidth(0.9f)
                     .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
                     .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(3)
             )
         }
 
         item {
-            Button(
+            UnifiedPillRow(
+                text = if (loginUi.submitting) "" else "登录",
                 onClick = {
-                    focusManager.clearFocus()
-                    viewModel.login()
+                    if (!loginUi.submitting) {
+                        focusManager.clearFocus()
+                        viewModel.login()
+                    }
                 },
-                enabled = !loginUi.submitting,
+                container = UnifiedColors.Accent,
+                contentColor = UnifiedColors.AccentDeep,
+                trailing = if (loginUi.submitting) {
+                    {
+                        // 契约 §4.2-1：提交中 22dp 进度环、strokeWidth 2dp
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    }
+                } else {
+                    null
+                },
                 modifier = Modifier
                     .fillMaxWidth(0.9f)
-                    .height(40.dp)
                     .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = ButtonDefaults.buttonColors(),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                if (loginUi.submitting) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                } else {
-                    Text("登录", style = MaterialTheme.typography.labelLarge)
-                }
-            }
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(4)
+                    .alpha(if (loginUi.submitting) 0.45f else 1f),
+            )
         }
     }
     }
 }
 
 /**
- * 登录表单输入框（自 WearJellyApp.kt:361 逐字复制的等价私有副本）：手机版 Compose Material 的
- * OutlinedTextField 在 Wear Material3 中没有对应组件，按官方迁移指引用 foundation BasicTextField
- * + 自绘描边装饰盒还原原样式（聚焦描边 primary、未聚焦描边 DarkGray、白色输入文字、
- * 空值时显示灰色标签）。
+ * 登录表单输入框（契约 §4.2-1 统一规格）：圆角 CornerInput(10dp)、底 CardBg、
+ * 未聚焦边框 1dp SurfaceDim、聚焦边框 1.5dp Accent；输入文字 TextOnBackground、
+ * 光标 Accent、空值标签 TextTertiary。Wear Material3 无 OutlinedTextField，
+ * 维持 foundation BasicTextField + 自绘装饰盒。
  */
 @Composable
 private fun LoginTextField(
@@ -187,8 +193,8 @@ private fun LoginTextField(
         value = value,
         onValueChange = onValueChange,
         singleLine = true,
-        textStyle = TextStyle(color = MaterialTheme.colorScheme.onBackground),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        textStyle = TextStyle(color = UnifiedColors.TextOnBackground),
+        cursorBrush = SolidColor(UnifiedColors.Accent),
         visualTransformation = visualTransformation,
         keyboardOptions = keyboardOptions,
         modifier = modifier.onFocusChanged { focused = it.isFocused },
@@ -196,15 +202,16 @@ private fun LoginTextField(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(UnifiedColors.CardBg, RoundedCornerShape(UnifiedDim.CornerInput))
                     .border(
-                        width = 1.dp,
-                        color = if (focused) MaterialTheme.colorScheme.primary else Color.DarkGray,
-                        shape = RoundedCornerShape(4.dp)
+                        width = if (focused) 1.5.dp else 1.dp,
+                        color = if (focused) UnifiedColors.Accent else UnifiedColors.SurfaceDim,
+                        shape = RoundedCornerShape(UnifiedDim.CornerInput)
                     )
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .padding(horizontal = UnifiedDim.SpaceM, vertical = UnifiedDim.SpaceS)
             ) {
                 if (value.isEmpty()) {
-                    Text(label, style = MaterialTheme.typography.bodyExtraSmall, color = MaterialTheme.colorScheme.outline)
+                    Text(label, style = MaterialTheme.typography.bodyExtraSmall, color = UnifiedColors.TextTertiary)
                 }
                 innerTextField()
             }

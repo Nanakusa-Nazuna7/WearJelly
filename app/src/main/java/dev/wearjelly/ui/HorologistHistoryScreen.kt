@@ -14,8 +14,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -37,15 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,16 +48,24 @@ import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
-import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TextDefaults
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
 import dev.wearjelly.data.JellyfinItem
 import dev.wearjelly.data.LibraryKind
 import dev.wearjelly.data.PinyinSort
+import dev.wearjelly.ui.theme.UnifiedColors
+import dev.wearjelly.ui.theme.UnifiedDim
+import dev.wearjelly.ui.theme.UnifiedListRow
+import dev.wearjelly.ui.theme.UnifiedListRowState
+import dev.wearjelly.ui.theme.UnifiedMultiSelectBar
+import dev.wearjelly.ui.theme.UnifiedSectionHeader
+import dev.wearjelly.ui.theme.UnifiedScaffold
+import dev.wearjelly.ui.theme.unifiedStaggeredEntrance
 import java.lang.Math.cos
 import java.lang.Math.sin
 import kotlin.math.abs
@@ -73,25 +75,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * t9 播放历史（docs/horologist-migration.md §6 映射 #10，M3 + 自研）：
- * - 结构保持 TransformingLazyColumn + AlphabetListScaffold(showIndex=false，不显字母环)；
- * - 功能零丢失：历史行 LibraryItemRow（选中态/当前播放/缓存态）、空态"暂无播放记录"、
- *   多选底部 MultiSelectBar（退出/"已选 N 首"/更多→BatchActions(HISTORY) 批量操作页）、
- *   左滑范围选择、底部 56dp 避让，全部与原 HistoryScreen(ui/WearJellyApp.kt:2772) 语义一致；
- *   t30：长按 = 进入/切换多选（原"长按打开单曲详情"入口被多选入口取代，与其余可多选列表一致）。
- * - 导航类动作只经回调发出（onNavigate=BatchActions 批量页），本文件不出现
- *   viewModel.navigate 调用，由外壳（t15）接线；播放/多选等非导航动作仍走 [AppViewModel]。
- * - 私有助手（AlphabetListScaffold/MultiSelectBar/rememberSongListAnchor/centerItem）在
- *   WearJellyApp.kt 中是 private 且本任务不可改该文件，故同名私有副本随本文件落地；
- *   internal 共用件（LibraryItemRow/resolveSongListAnchorIndex/solidButtonColors/Copy）直接复用。
- *
- * t15 接线示例：
- * ```
- * is AppScreen.History -> HorologistHistoryScreen(
- *     viewModel,
- *     onNavigate = viewModel::navigate,
- * )
- * ```
+ * t16 播放历史（统一风格改造，docs/unified-style-contract.md §4.2-10）：
+ * - 标题 → UnifiedSectionHeader；行 → UnifiedListRow（52dp 胶囊 / RowCurrent 当前行 / EqualizerBars）；
+ * - 多选栏 → UnifiedMultiSelectBar；空态 TextTertiary；stagger 入场；保留 56dp 底部避让。
+ * - AlphabetListScaffold(showIndex=false) 结构保留（WV-002 约束不动，本文件私有副本）。
  */
 @Composable
 internal fun HorologistHistoryScreen(
@@ -106,10 +93,12 @@ internal fun HorologistHistoryScreen(
     val selectedIds = uiState.selectedSongIds
     val selectionMode = uiState.selectionMode
     val cachedIds by viewModel.cachedTrackIds.collectAsState()
+    val downloadingIds by viewModel.downloadingIds.collectAsState()
+    val downloadProgress by viewModel.downloadProgress.collectAsState()
     val historyItems = remember(history) { history.map { it.item } }
     rememberSongListAnchor(listState, historyItems, headerItems = 1)
 
-    ScreenScaffold(scrollState = listState) { contentPadding ->
+    UnifiedScaffold(scrollState = listState) { contentPadding ->
     AlphabetListScaffold(
         items = historyItems,
         listState = listState,
@@ -117,7 +106,7 @@ internal fun HorologistHistoryScreen(
         showIndex = false,
         overlay = {
             if (selectionMode) {
-                MultiSelectBar(
+                UnifiedMultiSelectBar(
                     selectedCount = selectedIds.size,
                     onExit = { viewModel.exitSelectionMode() },
                     onMore = {
@@ -128,25 +117,25 @@ internal fun HorologistHistoryScreen(
                                 BatchSource.HISTORY,
                             )
                         )
-                    }
+                    },
+                    modifier = Modifier.padding(bottom = UnifiedDim.SpaceS),
                 )
             }
         }
     ) { scaleModifier ->
     TransformingLazyColumn(
         contentPadding = contentPadding,
-        modifier = scaleModifier.fillMaxSize().padding(horizontal = 8.dp),
+        modifier = scaleModifier.fillMaxSize().padding(horizontal = UnifiedDim.ScreenHPadding),
         state = listState,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(UnifiedDim.ListGap)
     ) {
         item {
-            Text(
+            UnifiedSectionHeader(
                 text = "播放历史",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
-                    .padding(top = 12.dp)
+                    .padding(top = UnifiedDim.SpaceM)
+                    .unifiedStaggeredEntrance(0)
                     .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
                     .transformedHeight(this, transformationSpec)
             )
@@ -155,9 +144,10 @@ internal fun HorologistHistoryScreen(
             item {
                 Text(
                     "暂无播放记录",
-                    color = MaterialTheme.colorScheme.outline,
+                    color = UnifiedColors.TextTertiary,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier
+                        .unifiedStaggeredEntrance(1)
                         .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
                         .transformedHeight(this, transformationSpec)
                 )
@@ -165,17 +155,21 @@ internal fun HorologistHistoryScreen(
         } else {
             itemsIndexed(history) { index, entry ->
                 val item = entry.item
-                LibraryItemRow(
-                    item = item,
-                    query = LibraryQuery(LibraryKind.SONGS),
-                    modifier = Modifier.minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
-                        .transformedHeight(this, transformationSpec),
-                    selected = item.id in selectedIds,
-                    selectionMode = selectionMode,
-                    isCurrent = pbState.current?.id == item.id,
-                    isPlaying = pbState.isPlaying,
-                    cached = item.id in cachedIds,
-                         offline = viewModel.isOfflineMode,
+                UnifiedListRow(
+                    state = UnifiedListRowState(
+                        icon = androidx.compose.material.icons.Icons.Default.MusicNote,
+                        title = item.name,
+                        subtitle = item.artistText,
+                        selected = item.id in selectedIds,
+                        selectionMode = selectionMode,
+                        isCurrent = pbState.current?.id == item.id,
+                        isPlaying = pbState.isPlaying,
+                        cached = item.id in cachedIds,
+                        offline = viewModel.isOfflineMode,
+                        unavailableOffline = viewModel.isOfflineMode && item.id !in cachedIds,
+                        downloadProgressFraction = if (item.id in downloadingIds) downloadProgress[item.id]?.fraction else null,
+                        showBadge = true,
+                    ),
                     onClick = {
                         if (selectionMode) viewModel.toggleSongSelection(item.id) else viewModel.playTrack(item)
                     },
@@ -190,6 +184,10 @@ internal fun HorologistHistoryScreen(
                             viewModel.beginSelectionFromSwipe(item.id)
                         }
                     },
+                    modifier = Modifier
+                        .unifiedStaggeredEntrance(index + 1)
+                        .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
+                        .transformedHeight(this, transformationSpec),
                 )
             }
         }
@@ -258,6 +256,7 @@ private fun rememberSongListAnchor(
  * 歌曲列表通用脚手架（WearOS 6 风格字母滚动条），逻辑与原版逐行一致；
  * 本屏以 showIndex=false 调用（与原 HistoryScreen 相同，不显字母环）。
  * （WearJellyApp.kt 中同名组件为 private，此处为本文件私有副本。）
+ * t16：环上非中心字母色 0xFF9DB8E8 → UnifiedColors.TextSecondary（契约 §4.2-3）。
  */
 @Composable
 private fun AlphabetListScaffold(
@@ -409,7 +408,7 @@ private fun AlphabetListScaffold(
                                     text = l,
                                     fontSize = fontSize.sp,
                                     fontWeight = if (isCenter) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isCenter) MaterialTheme.colorScheme.onBackground else Color(0xFF9DB8E8),
+                                    color = if (isCenter) UnifiedColors.TextOnBackground else UnifiedColors.TextSecondary,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.graphicsLayer { this.alpha = alpha }
                                 )
@@ -419,7 +418,7 @@ private fun AlphabetListScaffold(
                 }
 
                 // 手势层：仅右缘窄条；竖向意图整段消费（允许手指弧线漂移），横向意图立即放行
-                val stripWidthDp = INDEX_STRIP_WIDTH_DP.dp
+                val stripWidthDp = UnifiedDim.IndexStripWidth
                 val ringTop = ringY(0)
                 val ringBottom = ringY(RING_LETTERS.length - 1)
                 fun nearestLetterIdx(y: Float): Int {
@@ -505,51 +504,3 @@ private fun AlphabetListScaffold(
 }
 
 private const val RING_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#"
-
-/**
- * 多选模式固定底部操作栏（单行）：退出多选 / 已选 N 首 / 更多。
- * 批量操作收进"更多"二级页（BatchActionsScreen）。
- * （WearJellyApp.kt 中同名组件为 private，此处为本文件私有副本。）
- */
-@Composable
-private fun MultiSelectBar(
-    selectedCount: Int,
-    onExit: () -> Unit,
-    onMore: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .padding(bottom = 8.dp)
-            // 圆形表盘底部可视宽度收窄，避免两端文字被圆边裁剪（MT-005 真机反馈）
-            .fillMaxWidth(0.74f)
-            .clip(RoundedCornerShape(percent = 50))
-            .background(Color(0xCC14202F))
-            .padding(horizontal = 6.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Button(
-            onClick = onExit,
-            modifier = Modifier.height(30.dp),
-            colors = solidButtonColors(Color(0xFF4A5568))
-        ) {
-            Text(Copy.EXIT_SELECTION, style = MaterialTheme.typography.bodyExtraSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
-        }
-        Text(
-            text = Copy.selectedCount(selectedCount),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            modifier = Modifier.weight(1f)
-        )
-        Button(
-            onClick = onMore,
-            modifier = Modifier.height(30.dp),
-            colors = solidButtonColors(Color(0xFF22304A))
-        ) {
-            Text(Copy.MORE, style = MaterialTheme.typography.bodyExtraSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
-        }
-    }
-}

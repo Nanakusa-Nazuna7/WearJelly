@@ -8,20 +8,14 @@ import android.media.AudioDeviceInfo
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.DeviceUnknown
 import androidx.compose.material.icons.rounded.Headphones
@@ -32,108 +26,46 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.wear.compose.material3.Button
-import androidx.wear.compose.material3.ButtonColors
-import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.SwipeToDismissBox
-import dev.wearjelly.playback.PlaybackState
 import com.google.android.horologist.audio.ui.VolumeUiState
 import com.google.android.horologist.audio.ui.material3.VolumeScreen
 import com.google.android.horologist.audio.ui.material3.components.AudioOutputUi
-import com.google.android.horologist.audio.ui.material3.components.DeviceButton
+import dev.wearjelly.playback.PlaybackState
+import dev.wearjelly.ui.theme.UnifiedColorScheme
+import dev.wearjelly.ui.theme.UnifiedColors
+import dev.wearjelly.ui.theme.UnifiedDevicePill
 
 /**
- * 音量/音频输出组件（docs/horologist-migration.md §5 契约，t5 实装）：
+ * 音量/音频输出组件（统一风格契约 §4.2-16，t15 改造）：
  *
  * 1. [toVolumeUiState]：PlaybackState → VolumeUiState 百分比伪刻度（**唯一**音量状态映射，
  *    不引入 VolumeViewModel/VolumeRepository，避免与 PlaybackState.volumePercent 双轨漂移）；
- * 2. [VolumeStepControls]：屏上音量 ± 硬路径——唯一操作链仍是
- *    viewModel.adjustVolume(direction) → PlaybackConnection.adjustVolume → AudioManager
- *    .adjustStreamVolume(STREAM_MUSIC)，playback 层零改动；
- * 3. [VolumePanel]/[VolumeOverlay]：音量面板——Horologist VolumeScreen :271 内核重载
- *    （Stepper 上下拖动调增减 + VolumeLevelIndicator 弧形指示）+ 自定义 content
- *    （"音量 N%" 文本 + [AudioOutputButton] 设备按钮）；[VolumeOverlay] 供 t15 一行挂全屏
- *    覆盖层，返回手势关闭（与 Horologist VolumeRoute 用 back 关闭等价）；
- * 4. [rememberSystemAudioOutputUi]/[AudioOutputButton]：音频设备切换 UI——AudioManager
- *    .getDevices(GET_DEVICES_OUTPUTS) 枚举系统输出映射为 AudioOutputUi，DeviceButton 展示；
- *    Android 无进程内切换 STREAM_MUSIC 输出的公开 API，点击跳系统蓝牙设置
- *    （连接/断开蓝牙音频即切换输出），见 [launchSystemOutputSettings]。
+ * 2. [VolumePanel]/[VolumeOverlay]：音量面板——Horologist VolumeScreen 内核重载
+ *    （Stepper 上下拖动调增减 + VolumeLevelIndicator 双侧弧形指示），契约配色经
+ *    `colors: ColorScheme` 注入（弧指示 = Accent、弧轨道 = ProgressTrack），不动全局主题；
+ *    中央 content = "音量 N%"（labelMedium / TextOnBackground）+ [UnifiedDevicePill]
+ *    （52dp Accent 胶囊：图标 + 设备名，前景 AccentDeep，点击跳系统输出设置）；
+ *    [VolumeOverlay] 全屏覆盖层：BackHandler + SwipeToDismissBox 左滑退出关闭（不新增关闭按钮）；
+ * 3. [rememberSystemAudioOutputUi]：AudioManager.getDevices(GET_DEVICES_OUTPUTS) 枚举系统
+ *    输出映射为 AudioOutputUi（品牌行为不变）；Android 无进程内切换 STREAM_MUSIC 输出的
+ *    公开 API，点击跳系统蓝牙设置（连接/断开蓝牙音频即切换输出），见 [launchSystemOutputSettings]。
  *
  * 表冠 volumeRotaryBehavior 未接：可选渐进增强（设备无表冠，不作验收）；接入需把 rotary 的
  * 绝对目标音量符号化为 direction（或给 PlaybackConnection 加 setStreamVolume——会触碰播放层），
  * 与 t1 §5 结论一致，默认不做。
  *
- * 入口对接：t4-player 的 onVolumeClick 回调口 → t15 以 VolumeOverlay(viewModel, visible,
- * onDismissRequest) 挂在 AppScreen.Player 分发处之上。
+ * 入口对接：AppScreen.Player 的 onVolumeClick → WearJellyApp 挂
+ * VolumeOverlay(viewModel, showVolume) { showVolume = false }。
  */
 
 /** PlaybackState → Horologist VolumeUiState 百分比伪刻度（t1 §5 契约；max=100 使 Stepper 步进=1%）。 */
 internal fun PlaybackState.toVolumeUiState(): VolumeUiState =
     VolumeUiState(current = volumePercent.coerceIn(0, 100), max = 100, min = 0)
-
-/**
- * 屏上音量 ±（硬路径）：原播放页控制行的音量按键对，任何屏可复用。
- * 按下 → [AppViewModel.adjustVolume] → PlaybackConnection.adjustVolume（不动 playback/）。
- * [showLevelText] 打开时下方显示 "音量 N%"（原播放页 :2473 样式）。
- */
-@Composable
-internal fun VolumeStepControls(
-    viewModel: AppViewModel,
-    modifier: Modifier = Modifier,
-    showLevelText: Boolean = true,
-) {
-    val pbState by viewModel.playbackState.collectAsState()
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Button(
-                onClick = { viewModel.adjustVolume(-1) },
-                modifier = Modifier.size(36.dp),
-                colors = solidButtonColors(Color(0xFF3A3F4B)),
-            ) {
-                Icon(
-                    Icons.Default.KeyboardArrowDown,
-                    contentDescription = "减小音量",
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Button(
-                onClick = { viewModel.adjustVolume(1) },
-                modifier = Modifier.size(36.dp),
-                colors = solidButtonColors(Color(0xFF3A3F4B)),
-            ) {
-                Icon(
-                    Icons.Default.KeyboardArrowUp,
-                    contentDescription = "增大音量",
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-        }
-        if (showLevelText) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "音量 ${pbState.volumePercent.coerceIn(0, 100)}%",
-                style = MaterialTheme.typography.bodyExtraSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
 
 /**
  * 枚举系统音频输出（AudioManager.getDevices(GET_DEVICES_OUTPUTS)）→ [AudioOutputUi]。
@@ -241,37 +173,13 @@ internal fun launchSystemOutputSettings(context: Context) {
 }
 
 /**
- * 音频设备切换按钮：Horologist [DeviceButton] 薄封装——图标+设备名+连接态，点击回调
- * [onAudioOutputClick]（面板内默认接 [launchSystemOutputSettings]）。
- */
-@Composable
-internal fun AudioOutputButton(
-    onAudioOutputClick: () -> Unit,
-    audioOutputUi: AudioOutputUi,
-    modifier: Modifier = Modifier,
-    volumeDescription: String = "媒体音量",
-    colors: ButtonColors = ButtonDefaults.buttonColors(
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        secondaryContentColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f),
-        iconColor = MaterialTheme.colorScheme.onPrimary,
-    ),
-) {
-    DeviceButton(
-        volumeDescription = volumeDescription,
-        deviceName = audioOutputUi.displayName,
-        icon = { Icon(imageVector = audioOutputUi.imageVector, contentDescription = null) },
-        onAudioOutputClick = onAudioOutputClick,
-        modifier = modifier,
-        colors = colors,
-    )
-}
-
-/**
- * 音量面板内容：Horologist VolumeScreen :271 内核重载——Stepper 上下拖动/点击增减
- * （onValueChange 按方向分派 → adjustVolume，百分比伪刻度步进 1%）+ VolumeLevelIndicator
- * 弧形音量指示（showVolumeIndicator=true）。自定义 content = "音量 N%" 文本 + [AudioOutputButton]
- * （当前系统输出，点击打开系统设置切换）。关闭由调用方处理（[VolumeOverlay] 用返回手势）。
+ * 音量面板内容：Horologist VolumeScreen 内核重载——Stepper 上下拖动/点击增减
+ * （onValueChange 按方向分派 → adjustVolume，百分比伪刻度步进 1%）+ 双侧弧形音量指示
+ * （showVolumeIndicator=true；弧指示 = Accent / 弧轨道 = ProgressTrack，经 colors 注入，
+ * 只影响本面板，不改导航壳全局 ColorScheme）。
+ * 中央 content（契约 §4.2-16）= "音量 N%"（labelMedium / TextOnBackground）+
+ * [UnifiedDevicePill]（当前系统输出，点击打开系统设置切换）。关闭由调用方处理
+ * （[VolumeOverlay] 用返回手势 + 左滑退出，不新增关闭按钮）。
  */
 @Composable
 internal fun VolumePanel(
@@ -287,6 +195,10 @@ internal fun VolumePanel(
         decreaseVolume = { viewModel.adjustVolume(-1) },
         modifier = modifier,
         showVolumeIndicator = true,
+        colorScheme = UnifiedColorScheme.copy(
+            secondaryDim = UnifiedColors.Accent,
+            surfaceContainer = UnifiedColors.ProgressTrack,
+        ),
         content = {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -295,14 +207,15 @@ internal fun VolumePanel(
                 Text(
                     text = "音量 ${pbState.volumePercent.coerceIn(0, 100)}%",
                     style = MaterialTheme.typography.labelMedium,
+                    color = UnifiedColors.TextOnBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Clip,
                 )
                 Spacer(Modifier.height(4.dp))
-                AudioOutputButton(
-                    onAudioOutputClick = { launchSystemOutputSettings(context) },
-                    audioOutputUi = outputUi,
-                    volumeDescription = "音量 ${pbState.volumePercent.coerceIn(0, 100)}%",
+                UnifiedDevicePill(
+                    deviceName = outputUi.displayName,
+                    icon = outputUi.imageVector,
+                    onClick = { launchSystemOutputSettings(context) },
                 )
             }
         },
@@ -310,10 +223,10 @@ internal fun VolumePanel(
 }
 
 /**
- * 音量面板全屏覆盖层（t15 一行接线：`VolumeOverlay(viewModel, showVolume) { showVolume = false }`）。
- * 不透明全屏（面板 Stepper 占满可视区，无遮罩外点区域），返回手势/系统 back 关闭——
- * 与 Horologist VolumeRoute 依赖 back 导航关闭等价；本组件内 BackHandler 后注册者胜出，
- * 可覆盖 WearJellyApp 的页面级 back 处理。
+ * 音量面板全屏覆盖层（WearJellyApp 挂载：VolumeOverlay(viewModel, showVolume) { … }）。
+ * 不透明全屏黑底（UnifiedColors.Background，面板 Stepper 占满可视区，无遮罩外点区域）；
+ * 关闭 = 系统返回（BackHandler）+ SwipeToDismissBox 左滑退出（契约 §3：不新增关闭按钮）。
+ * 本组件内 BackHandler 后注册者胜出，可覆盖 WearJellyApp 的页面级 back 处理。
  */
 @Composable
 internal fun VolumeOverlay(
@@ -330,12 +243,12 @@ internal fun VolumeOverlay(
         modifier = modifier.fillMaxSize(),
         content = { isBackground ->
             if (isBackground) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+                Box(Modifier.fillMaxSize().background(UnifiedColors.Background))
             } else {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background),
+                        .background(UnifiedColors.Background),
                 ) {
                     VolumePanel(
                         viewModel = viewModel,

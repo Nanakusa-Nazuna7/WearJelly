@@ -12,41 +12,35 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
-import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.ListHeader
-import androidx.wear.compose.material3.ListHeaderDefaults
 import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.ScreenScaffold
-import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TextDefaults
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
+import dev.wearjelly.ui.theme.UnifiedColors
+import dev.wearjelly.ui.theme.UnifiedDim
+import dev.wearjelly.ui.theme.UnifiedPillRow
+import dev.wearjelly.ui.theme.UnifiedScaffold
+import dev.wearjelly.ui.theme.UnifiedSectionHeader
+import dev.wearjelly.ui.theme.unifiedStaggeredEntrance
 
 /**
- * t12 设置页（docs/horologist-migration.md §6 映射 #14，M3 表单）：
- * - §6 契约 = Button 行；音质选择保持 ✓ 前缀（不换 RadioButton，最小回归）；
- * - 全部设置项零丢失（逐项核对原 :2883-2996，本屏原状无开关/滑条/数字输入类设置项，
- *   音质即按钮列表）：账号信息块（当前用户/用户名/服务器/URL，account==null 时隐藏）、
- *   "在线播放音质"标签、[dev.wearjelly.data.AudioBitrate] 全项按钮列表（选中=主色默认配色
- *   且文案加 ✓ 前缀、未选=surfaceContainer，点击 setAudioBitrate）、
- *   "转码仅影响新开始的在线播放"提示、切换服务器（→requestConfirmation(SWITCH_SERVER)）、
- *   退出登录（solidButtonColors(0xFF6B1B1B) → requestConfirmation(LOGOUT)）；
- * - 本屏无导航调用（确认页由 [AppViewModel.requestConfirmation] 内部入栈），签名与原屏一致；
- *   业务动作仍走 AppViewModel，不动 playback/。
- *
- * t15 接线示例：
- * ```
- * is AppScreen.Settings -> HorologistSettingsScreen(viewModel, uiState.account)
- * ```
+ * 设置页（统一风格改造 t13，契约 docs/unified-style-contract.md §4.2-14）：
+ * - 骨架 UnifiedScaffold（黑底）+ 标题 UnifiedSectionHeader（titleSmall/Accent）；
+ * - 账号区：标签 labelSmall TextTertiary、用户名 bodyMedium TextOnBackground、
+ *   服务器 labelSmall TextSecondary（Ellipsis）；
+ * - 音质项 = UnifiedPillRow 52dp：选中 = Accent 面 + "✓ " 前缀（字 AccentDeep）；
+ *   未选中 = SurfacePill 面（字 TextPrimary）；
+ * - 提示行 bodyExtraSmall TextTertiary；切换服务器 = SurfacePill 胶囊；
+ *   退出登录 = DangerSurface 胶囊（废弃 0xFF6B1B1B）；
+ * - 动效：全列表 unifiedStaggeredEntrance 依次入场；胶囊按压 unifiedPressable（UnifiedPillRow 内置）。
+ * - 设置项零丢失，业务动作仍走 AppViewModel（setAudioBitrate/requestConfirmation），不动 playback/。
  */
 @Composable
 internal fun HorologistSettingsScreen(viewModel: AppViewModel, account: AccountUi?) {
@@ -54,26 +48,26 @@ internal fun HorologistSettingsScreen(viewModel: AppViewModel, account: AccountU
     val transformationSpec = rememberTransformationSpec()
     val currentBitrate by viewModel.bitrate.collectAsState()
 
-    ScreenScaffold(scrollState = listState) { contentPadding ->
+    UnifiedScaffold(scrollState = listState) { contentPadding ->
     TransformingLazyColumn(
         contentPadding = contentPadding,
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = UnifiedDim.ScreenHPadding),
         state = listState,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(UnifiedDim.ListGap)
     ) {
         item {
-            ListHeader(
-                modifier = Modifier.fillMaxWidth()
+            UnifiedSectionHeader(
+                text = "设置",
+                modifier = Modifier
+                    .fillMaxWidth()
                     .minimumVerticalContentPadding(
-                        ListHeaderDefaults.minimumTopListContentPadding,
-                        ListHeaderDefaults.minimumBottomListContentPadding
+                        TextDefaults.minimumTopListContentPadding,
+                        TextDefaults.minimumBottomListContentPadding
                     )
-                    .transformedHeight(this, transformationSpec),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Text("设置", maxLines = 1)
-            }
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(0),
+            )
         }
 
         if (account != null) {
@@ -81,14 +75,22 @@ internal fun HorologistSettingsScreen(viewModel: AppViewModel, account: AccountU
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
+                        .fillMaxWidth()
                         .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
                         .transformedHeight(this, transformationSpec)
+                        .unifiedStaggeredEntrance(1)
                 ) {
-                    Text("当前用户", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                    Text(account.userName, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Text("服务器", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                    Text(account.serverUrl, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("当前用户", style = MaterialTheme.typography.labelSmall, color = UnifiedColors.TextTertiary)
+                    Text(account.userName, style = MaterialTheme.typography.bodyMedium, color = UnifiedColors.TextOnBackground)
+                    Spacer(Modifier.height(UnifiedDim.SpaceXs))
+                    Text("服务器", style = MaterialTheme.typography.labelSmall, color = UnifiedColors.TextTertiary)
+                    Text(
+                        account.serverUrl,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = UnifiedColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -96,71 +98,73 @@ internal fun HorologistSettingsScreen(viewModel: AppViewModel, account: AccountU
         item {
             Text(
                 text = "在线播放音质",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+                color = UnifiedColors.TextTertiary,
                 modifier = Modifier
                     .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
                     .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(2)
             )
         }
 
+        val baseIndex = 3
         items(dev.wearjelly.data.AudioBitrate.entries) { bitrate ->
-            Button(
+            val selected = currentBitrate == bitrate
+            UnifiedPillRow(
+                text = if (selected) "✓ ${bitrate.displayName}" else bitrate.displayName,
                 onClick = { viewModel.setAudioBitrate(bitrate) },
-                modifier = Modifier.fillMaxWidth().height(40.dp)
+                container = if (selected) UnifiedColors.Accent else UnifiedColors.SurfacePill,
+                contentColor = if (selected) UnifiedColors.AccentDeep else UnifiedColors.TextPrimary,
+                textStyle = MaterialTheme.typography.labelSmall,
+                modifier = Modifier
+                    .fillMaxWidth()
                     .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = if (currentBitrate == bitrate) {
-                    ButtonDefaults.buttonColors()
-                } else {
-                    ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface)
-                },
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Text(
-                    text = if (currentBitrate == bitrate) "✓ ${bitrate.displayName}" else bitrate.displayName,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1
-                )
-            }
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(baseIndex + dev.wearjelly.data.AudioBitrate.entries.indexOf(bitrate)),
+            )
         }
 
         item {
             Text(
                 text = "转码仅影响新开始的在线播放",
                 style = MaterialTheme.typography.bodyExtraSmall,
-                color = MaterialTheme.colorScheme.outline,
+                color = UnifiedColors.TextTertiary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .minimumVerticalContentPadding(TextDefaults.minimumTopListContentPadding, TextDefaults.minimumBottomListContentPadding)
                     .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(6)
             )
         }
 
         item {
-            Button(
+            UnifiedPillRow(
+                text = "切换服务器",
                 onClick = { viewModel.requestConfirmation(ConfirmAction.SWITCH_SERVER) },
-                modifier = Modifier.fillMaxWidth().height(40.dp)
+                container = UnifiedColors.SurfacePill,
+                contentColor = UnifiedColors.TextPrimary,
+                textStyle = MaterialTheme.typography.labelSmall,
+                modifier = Modifier
+                    .fillMaxWidth()
                     .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Text("切换服务器")
-            }
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(7),
+            )
         }
 
         item {
-            Button(
+            UnifiedPillRow(
+                text = "退出登录",
                 onClick = { viewModel.requestConfirmation(ConfirmAction.LOGOUT) },
-                modifier = Modifier.fillMaxWidth().height(40.dp)
+                container = UnifiedColors.DangerSurface,
+                contentColor = UnifiedColors.TextOnBackground,
+                textStyle = MaterialTheme.typography.labelSmall,
+                modifier = Modifier
+                    .fillMaxWidth()
                     .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = solidButtonColors(Color(0xFF6B1B1B)),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Text("退出登录", color = MaterialTheme.colorScheme.onBackground)
-            }
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(8),
+            )
         }
     }
     }

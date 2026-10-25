@@ -2,6 +2,7 @@ package dev.wearjelly.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -11,39 +12,38 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
-import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.ListHeader
-import androidx.wear.compose.material3.ListHeaderDefaults
 import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.ScreenScaffold
-import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.TextDefaults
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
+import dev.wearjelly.ui.theme.UnifiedColors
+import dev.wearjelly.ui.theme.UnifiedDim
+import dev.wearjelly.ui.theme.UnifiedPillRow
+import dev.wearjelly.ui.theme.UnifiedScaffold
+import dev.wearjelly.ui.theme.UnifiedSectionHeader
+import dev.wearjelly.ui.theme.unifiedStaggeredEntrance
 
 /**
- * t11 批量操作页（docs/horologist-migration.md §6 映射 #11，M3 通用件 Button 列表）：
- * - Horologist 无菜单组件 → ListHeader 标题区（标题 + 已选数）+ M3 Button 列表，最多 11 项操作；
- *   条件结构与顺序逐项保留：[!ARTISTS] 加入待播队列、[!ARTISTS && !在线] 缓存所选(4A5568)/
- *   下一首播放/删除所选缓存(4A5568)、[QUEUE] 从队列移除(4A5568)、[LIBRARY] 从当前列表移除(4A5568)、
- *   分享、全选、清空选择、反选、返回(36dp)；标题/已选数文案保留；
- * - 反选后为 0 自动退出多选并离开本页的分支逻辑保留（读 selection.active）；
- * - 导航只经回调（本文件不出现 viewModel.navigate/goBack），退出 = onGoBack()；
- *   批量动作/分享仍走 [AppViewModel] 与 [shareItems]，不动 playback/。
- *
- * t15 接线示例：
- * ```
- * is AppScreen.BatchActions -> HorologistBatchActionsScreen(
- *     viewModel, screen, onGoBack = viewModel::goBack,
- * )
- * ```
+ * 批量操作页（统一风格契约 §4.2-11）：
+ * - 骨架 UnifiedScaffold（黑底 #0E0E12）+ TransformingLazyColumn（ScreenHPadding/ListGap）；
+ * - 标题 → UnifiedSectionHeader（Accent 居中），"已选 N 首" 计数 labelSmall TextSecondary 居中；
+ * - 动作钮 40dp M3 Button → UnifiedPillRow 52dp 统一胶囊：
+ *   常规动作（加入待播队列/缓存所选/下一首播放/分享/全选/取消全选/反选）= SurfacePill（字 TextPrimary）；
+ *   破坏性动作（删除所选缓存/从队列移除/从当前列表移除）= DangerSurface（字 TextOnBackground）；
+ *   返回 = 44dp SurfacePill 胶囊（字 TextSecondary）；
+ * - 条件结构与顺序逐项保留：[!ARTISTS] 加入待播队列、[!ARTISTS && !在线] 缓存所选/
+ *   下一首播放/删除所选缓存、[QUEUE] 从队列移除、[LIBRARY] 从当前列表移除、
+ *   分享、全选、清空选择、反选、返回；反选后为 0 自动退出多选并离开本页的分支保留；
+ * - 动效：unifiedStaggeredEntrance 依次入场；按压 scale 0.94（UnifiedPillRow 内置）；
+ * - 导航只经回调（onGoBack），批量动作/分享仍走 [AppViewModel] 与 [shareItems]，不动 playback/。
  */
 @Composable
 internal fun HorologistBatchActionsScreen(
@@ -67,200 +67,187 @@ internal fun HorologistBatchActionsScreen(
 
     val listState = rememberTransformingLazyColumnState()
     val transformationSpec = rememberTransformationSpec()
-    ScreenScaffold(scrollState = listState) { contentPadding ->
+    UnifiedScaffold(scrollState = listState) { contentPadding ->
     TransformingLazyColumn(
         contentPadding = contentPadding,
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = UnifiedDim.ScreenHPadding),
         state = listState,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(UnifiedDim.ListGap)
     ) {
         item {
-            ListHeader(
+            Column(
                 modifier = Modifier.fillMaxWidth()
                     .minimumVerticalContentPadding(
-                        ListHeaderDefaults.minimumTopListContentPadding,
-                        ListHeaderDefaults.minimumBottomListContentPadding
+                        TextDefaults.minimumTopListContentPadding,
+                        TextDefaults.minimumBottomListContentPadding
                     )
-                    .transformedHeight(this, transformationSpec),
-                transformation = SurfaceTransformation(transformationSpec)
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(0),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column {
-                    Text(screen.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        text = Copy.selectedCount(uiState.selectedSongIds.size),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.outline
-                    )
-                }
+                UnifiedSectionHeader(text = screen.title)
+                Text(
+                    text = Copy.selectedCount(uiState.selectedSongIds.size),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = UnifiedColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
         if (screen.source != BatchSource.ARTISTS) {
             item {
-                Button(
+                UnifiedPillRow(
+                    text = Copy.ADD_TO_QUEUE,
                     onClick = {
                         viewModel.batchSelectedSongsToQueue(items)
                         onGoBack()
                     },
-                    modifier = Modifier.fillMaxWidth().height(40.dp)
+                    modifier = Modifier.fillMaxWidth()
                         .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                        .transformedHeight(this, transformationSpec),
-                    colors = ButtonDefaults.buttonColors(),
-                    transformation = SurfaceTransformation(transformationSpec)
-                ) {
-                    Text(Copy.ADD_TO_QUEUE, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                        .transformedHeight(this, transformationSpec)
+                        .unifiedStaggeredEntrance(1),
+                )
             }
         }
         if (screen.source != BatchSource.ARTISTS && !viewModel.isOfflineMode) {
             item {
-                Button(
+                UnifiedPillRow(
+                    text = Copy.cacheSelected(uiState.selectedSongIds.size),
                     onClick = {
                         viewModel.batchSelectedSongsToCache(items)
                         onGoBack()
                     },
-                    modifier = Modifier.fillMaxWidth().height(40.dp)
+                    modifier = Modifier.fillMaxWidth()
                         .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                        .transformedHeight(this, transformationSpec),
-                    colors = solidButtonColors(Color(0xFF4A5568)),
-                    transformation = SurfaceTransformation(transformationSpec)
-                ) {
-                    Text(Copy.cacheSelected(uiState.selectedSongIds.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                        .transformedHeight(this, transformationSpec)
+                        .unifiedStaggeredEntrance(2),
+                )
             }
             item {
-                Button(
+                UnifiedPillRow(
+                    text = Copy.PLAY_NEXT,
                     onClick = {
                         viewModel.playItemsNext(selectedItems)
                         onGoBack()
                     },
-                    modifier = Modifier.fillMaxWidth().height(40.dp)
+                    modifier = Modifier.fillMaxWidth()
                         .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                        .transformedHeight(this, transformationSpec),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface),
-                    transformation = SurfaceTransformation(transformationSpec)
-                ) {
-                    Text(Copy.PLAY_NEXT, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                        .transformedHeight(this, transformationSpec)
+                        .unifiedStaggeredEntrance(3),
+                )
             }
             item {
-                Button(
+                UnifiedPillRow(
+                    text = Copy.DELETE_SELECTED_CACHES,
                     onClick = {
                         viewModel.deleteCachedTracks(uiState.selectedSongIds)
                         viewModel.exitSelectionMode()
                         onGoBack()
                     },
-                    modifier = Modifier.fillMaxWidth().height(40.dp)
+                    container = UnifiedColors.DangerSurface,
+                    contentColor = UnifiedColors.TextOnBackground,
+                    modifier = Modifier.fillMaxWidth()
                         .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                        .transformedHeight(this, transformationSpec),
-                    colors = solidButtonColors(Color(0xFF4A5568)),
-                    transformation = SurfaceTransformation(transformationSpec)
-                ) {
-                    Text(Copy.DELETE_SELECTED_CACHES, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                        .transformedHeight(this, transformationSpec)
+                        .unifiedStaggeredEntrance(4),
+                )
             }
         }
         if (screen.source == BatchSource.QUEUE) {
             item {
-                Button(
+                UnifiedPillRow(
+                    text = "从队列移除",
                     onClick = {
                         viewModel.removeSelectedFromQueue(items)
                         onGoBack()
                     },
-                    modifier = Modifier.fillMaxWidth().height(40.dp)
+                    container = UnifiedColors.DangerSurface,
+                    contentColor = UnifiedColors.TextOnBackground,
+                    modifier = Modifier.fillMaxWidth()
                         .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                        .transformedHeight(this, transformationSpec),
-                    colors = solidButtonColors(Color(0xFF4A5568)),
-                    transformation = SurfaceTransformation(transformationSpec)
-                ) {
-                    Text("从队列移除", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                        .transformedHeight(this, transformationSpec)
+                        .unifiedStaggeredEntrance(5),
+                )
             }
         }
         if (screen.source == BatchSource.LIBRARY) {
             item {
-                Button(
+                UnifiedPillRow(
+                    text = Copy.REMOVE_FROM_LIST,
                     onClick = {
                         viewModel.removeFromLibraryView(screen.query, uiState.selectedSongIds)
                         viewModel.exitSelectionMode()
                         onGoBack()
                     },
-                    modifier = Modifier.fillMaxWidth().height(40.dp)
+                    container = UnifiedColors.DangerSurface,
+                    contentColor = UnifiedColors.TextOnBackground,
+                    modifier = Modifier.fillMaxWidth()
                         .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                        .transformedHeight(this, transformationSpec),
-                    colors = solidButtonColors(Color(0xFF4A5568)),
-                    transformation = SurfaceTransformation(transformationSpec)
-                ) {
-                    Text(Copy.REMOVE_FROM_LIST, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                        .transformedHeight(this, transformationSpec)
+                        .unifiedStaggeredEntrance(6),
+                )
             }
         }
         item {
-            Button(
+            UnifiedPillRow(
+                text = Copy.SHARE,
                 onClick = { shareItems(context, uiState.account?.serverUrl, selectedItems) },
-                modifier = Modifier.fillMaxWidth().height(40.dp)
+                modifier = Modifier.fillMaxWidth()
                     .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Text(Copy.SHARE, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(7),
+            )
         }
         item {
-            Button(
+            UnifiedPillRow(
+                text = Copy.SELECT_ALL,
                 onClick = { viewModel.selectAllItems(items) },
-                modifier = Modifier.fillMaxWidth().height(40.dp)
+                modifier = Modifier.fillMaxWidth()
                     .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Text(Copy.SELECT_ALL, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(8),
+            )
         }
         item {
-            Button(
+            UnifiedPillRow(
+                text = Copy.SELECT_NONE,
                 onClick = {
                     viewModel.exitSelectionMode()
                     onGoBack()
                 },
-                modifier = Modifier.fillMaxWidth().height(40.dp)
+                modifier = Modifier.fillMaxWidth()
                     .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Text(Copy.SELECT_NONE, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(9),
+            )
         }
         item {
-            Button(
+            UnifiedPillRow(
+                text = Copy.INVERT_SELECTION,
                 onClick = {
                     viewModel.invertSelectionItems(items)
                     // 反选后为 0：自动退出多选并离开本页
                     if (!viewModel.uiState.value.selection.active) onGoBack()
                 },
-                modifier = Modifier.fillMaxWidth().height(40.dp)
+                modifier = Modifier.fillMaxWidth()
                     .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Text(Copy.INVERT_SELECTION, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(10),
+            )
         }
         item {
-            Button(
+            UnifiedPillRow(
+                text = "返回",
                 onClick = { onGoBack() },
-                modifier = Modifier.fillMaxWidth().height(36.dp)
+                height = 44.dp,
+                contentColor = UnifiedColors.TextSecondary,
+                modifier = Modifier.fillMaxWidth()
                     .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                    .transformedHeight(this, transformationSpec),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface),
-                transformation = SurfaceTransformation(transformationSpec)
-            ) {
-                Text("返回", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+                    .transformedHeight(this, transformationSpec)
+                    .unifiedStaggeredEntrance(11),
+            )
         }
     }
     }
