@@ -47,6 +47,19 @@ class JellyfinRepository(
         return if (token.isNullOrBlank()) base else "$base, Token=\"$token\""
     }
 
+    /**
+     * 同时下发标准 `Authorization` 与旧版 `X-Emby-Authorization`。
+     *
+     * Jellyfin 12.x 移除了对 `X-Emby-Authorization` 的解析：只发旧头时服务端拿不到
+     * `request.App`，抛 ArgumentNullException，再由 ExceptionMiddleware 兜成
+     * HTTP 400 "Error processing request."（jellyfin#14037，同一条调用栈）。
+     * 10.x 及更早版本只认旧头，因此两个头一起发可在新旧服务端上都通过。
+     */
+    private fun Request.Builder.authHeaders(token: String? = null): Request.Builder {
+        val value = authHeader(token)
+        return header("Authorization", value).header("X-Emby-Authorization", value)
+    }
+
     suspend fun login(server: String, username: String, password: String): ServerSession = withContext(Dispatchers.IO) {
         val normalizedServer = normalizeServerUrl(server)
         val loginUrl = "$normalizedServer/Users/AuthenticateByName"
@@ -60,7 +73,7 @@ class JellyfinRepository(
         val request = Request.Builder()
             .url(loginUrl)
             .post(requestBody)
-            .header("X-Emby-Authorization", authHeader())
+            .authHeaders()
             .build()
 
         client.newCall(request).execute().use { response ->
@@ -139,7 +152,7 @@ class JellyfinRepository(
         val request = Request.Builder()
             .url(urlBuilder.toString())
             .get()
-            .header("X-Emby-Authorization", authHeader(currentSession.accessToken))
+            .authHeaders(currentSession.accessToken)
             .build()
 
         client.newCall(request).execute().use { response ->
@@ -163,7 +176,7 @@ class JellyfinRepository(
         val request = Request.Builder()
             .url(url)
             .get()
-            .header("X-Emby-Authorization", authHeader(currentSession.accessToken))
+            .authHeaders(currentSession.accessToken)
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw JellyfinException("获取播放列表失败 (HTTP ${response.code})", response.code)
@@ -237,7 +250,7 @@ class JellyfinRepository(
         val request = Request.Builder()
             .url("$server$path")
             .get()
-            .header("X-Emby-Authorization", authHeader(token))
+            .authHeaders(token)
             .build()
         return client.newCall(request).execute().use { response ->
             if (response.code == 404 && allowSwitch) {
@@ -268,7 +281,7 @@ class JellyfinRepository(
             val request = Request.Builder()
                 .url("${currentSession.serverUrl}$path")
                 .method(method, if (favorite) ByteArray(0).toRequestBody(jsonMediaType) else null)
-                .header("X-Emby-Authorization", authHeader(currentSession.accessToken))
+                .authHeaders(currentSession.accessToken)
                 .build()
             return client.newCall(request).execute().use { response ->
                 if (response.code == 404) return@use null // 路由不存在 → 交给回退
@@ -353,7 +366,7 @@ class JellyfinRepository(
         val request = Request.Builder()
             .url(url)
             .get()
-            .header("X-Emby-Authorization", authHeader(token))
+            .authHeaders(token)
             .build()
 
         try {
@@ -420,7 +433,7 @@ class JellyfinRepository(
         val request = Request.Builder()
             .url("$server$endpoint")
             .post(requestBody)
-            .header("X-Emby-Authorization", authHeader(token))
+            .authHeaders(token)
             .build()
 
         try {

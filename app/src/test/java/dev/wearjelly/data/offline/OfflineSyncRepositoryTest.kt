@@ -146,7 +146,8 @@ class OfflineSyncRepositoryTest {
         assertTrue(firstPage.path!!.contains("IncludeItemTypes=Playlist"))
         assertEquals("0", queryParam(firstPage.path!!, "StartIndex"))
         assertEquals("2", queryParam(secondPage.path!!, "StartIndex"))
-        // 鉴权头沿用现有 X-Emby-Authorization 约定且带会话 token
+        // 双头下发：Jellyfin 12.x 只认标准 Authorization，10.x 及更早只认 X-Emby-Authorization
+        assertTrue(firstPage.getHeader("Authorization")!!.contains("""Token="token-1""""))
         assertTrue(firstPage.getHeader("X-Emby-Authorization")!!.contains("""Token="token-1""""))
 
         val itemRequests = requests.drop(3)
